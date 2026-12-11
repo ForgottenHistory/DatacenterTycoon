@@ -1054,7 +1054,7 @@ export type Robot = {
 Config.Robots = {
 	{ Id = "BotFixer", Name = "Fixer Bot", Job = "Repair", Cost = 30000, Level = 2, Color = Color3.fromRGB(255, 170, 50), Hint = "Rolls to damaged turrets and repairs them, raid or no raid.", Dock = Vector3.new(-23, 0, 6) },
 	{ Id = "BotSwapper", Name = "Swapper Bot", Job = "Upgrade", Cost = 3000000, Level = 4, Color = Color3.fromRGB(80, 200, 255), Hint = "Takes GPU and PSU crates off the pallet and swaps them in for worse ones.", Dock = Vector3.new(-26.5, 0, 6) },
-	{ Id = "BotBuilder", Name = "Builder Bot", Job = "Build", Cost = 400000000, Level = 6, Color = Color3.fromRGB(150, 230, 90), Hint = "Takes Rack Kits off the pallet, sets them down and assembles them.", Dock = Vector3.new(-30, 0, 6) },
+	{ Id = "BotBuilder", Name = "Builder Bot", Job = "Build", Cost = 400000000, Level = 6, Color = Color3.fromRGB(150, 230, 90), Hint = "Sets down and assembles Rack Kits from the pallet, then fits parts into empty bays.", Dock = Vector3.new(-30, 0, 6) },
 } :: { Robot }
 Config.RobotRules = {
 	Speed = 9, -- studs per second
@@ -1064,6 +1064,7 @@ Config.RobotRules = {
 	ReviveAt = 0.3, -- an offline turret comes back once it is this healthy
 	SwapTime = 6, -- seconds to swap one part
 	KitTime = 2, -- seconds to set a kit down
+	FitTime = 5, -- seconds to fit a part into an empty bay
 	AssembleStepTime = 3, -- seconds per assembly step (by hand it is 1)
 	Refund = 0.5, -- the Swapper sells the part it takes out for this share of its price
 }

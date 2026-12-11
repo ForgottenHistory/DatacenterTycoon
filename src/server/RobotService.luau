@@ -589,6 +589,108 @@ local function kitInStock(crew: Crew): string?
 	return nil
 end
 
+-- The empty bay this crate should go in: the first rack with room for it.
+-- A GPU needs a PSU already there that can feed it.
+local function fillTarget(crew: Crew, partId: string): Swap?
+	local part = Config.GetPart(partId)
+	if not part or (part.Kind ~= "Psu" and part.Kind ~= "Switch" and part.Kind ~= "Gpu") then
+		return nil
+	end
+	local gpu = Config.GetGpu(partId)
+	local best: Swap?, bestSlot = nil, math.huge
+	for slot, rack in crew.Ctx.Data.Racks do
+		local n = tonumber(slot) or math.huge
+		if not rack.Built or n >= bestSlot then
+			continue
+		end
+		local status = Config.RackStatus(rack)
+		if gpu and (not rack.Bays.Psu or status.Watts + gpu.Watts > status.Capacity) then
+			continue
+		end
+		for _, bay in Config.Bays do
+			if bay.Kind == part.Kind and not rack.Bays[bay.Id] then
+				best, bestSlot = { PartId = partId, Slot = slot, Bay = bay.Id }, n
+				break
+			end
+		end
+	end
+	return best
+end
+
+local function findFill(crew: Crew): Swap?
+	local best: Swap?, bestRank = nil, -1
+	local seen: { [string]: boolean } = {}
+	for _, partId in crew.Ctx.Data.Stock do
+		if not seen[partId] then
+			seen[partId] = true
+			local part = Config.GetPart(partId)
+			local fill = fillTarget(crew, partId)
+			-- PSUs and switches before the GPUs that need them; then the best first
+			local rank = if part then (if part.Kind == "Gpu" then 0 else 1e18) + part.Cost else 0
+			if fill and rank > bestRank then
+				best, bestRank = fill, rank
+			end
+		end
+	end
+	return best
+end
+
+-- Fits a part from the pallet into an empty bay, pushed all the way in. A GPU
+-- gets its patch cable too if the rack has a switch with a free port.
+local function fillJob(crew: Crew, bot: Bot): boolean
+	local fill = findFill(crew)
+	if not fill then
+		return false
+	end
+	if not fetch(crew, bot, fill.PartId) then
+		return true
+	end
+	local part = Config.GetPart(fill.PartId) :: Config.Part
+	while alive(crew, bot) do
+		local now = fillTarget(crew, fill.PartId)
+		if not now then
+			putBack(crew, bot)
+			return true
+		end
+		fill = now
+		say(bot, `Taking {part.Name} to rack {fill.Slot}`)
+		if not go(crew, bot, rackStand(fill.Slot)) then
+			return true
+		end
+		if not sameSwap(fillTarget(crew, fill.PartId), fill) then
+			continue
+		end
+		face(crew, bot, rackSpot(fill.Slot))
+		say(bot, `Fitting {part.Name}`)
+		if not work(crew, bot, R.FitTime) then
+			return true
+		end
+		if not sameSwap(fillTarget(crew, fill.PartId), fill) then
+			continue
+		end
+		local data = crew.Ctx.Data
+		local rack = data.Racks[fill.Slot]
+		rack.Bays[fill.Bay] = { Id = fill.PartId, Seated = true }
+		if part.Kind == "Gpu" and rack.Bays.Switch and data.Cash >= Config.Build.PatchCost then
+			local used: { [number]: boolean } = {}
+			for _, port in rack.Patch do
+				used[port] = true
+			end
+			for port = 1, Config.Rack.GpuSlots do
+				if not used[port] then
+					rack.Patch[fill.Bay] = port
+					data.Cash -= Config.Build.PatchCost
+					break
+				end
+			end
+		end
+		setCargo(bot, nil)
+		crew.Ctx.RackChanged(fill.Slot)
+		return true
+	end
+	return true
+end
+
 local function buildJob(crew: Crew, bot: Bot): boolean
 	local unbuilt = unbuiltRack(crew)
 	if unbuilt then
@@ -597,7 +699,7 @@ local function buildJob(crew: Crew, bot: Bot): boolean
 	end
 	local kit = kitInStock(crew)
 	if not kit or not freePad(crew) then
-		return false
+		return fillJob(crew, bot)
 	end
 	if not fetch(crew, bot, kit) then
 		return true

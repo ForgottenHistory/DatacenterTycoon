@@ -34,7 +34,8 @@ than doing it by hand (`Config.Robots`, `Config.RobotRules`, `server/RobotServic
   weakest part they beat, selling the old part for half its price. A GPU only goes where the
   rack's PSU can feed it, and a new PSU goes to the most loaded rack.
 - **Builder Bot** (Matrix 6) takes Rack Kits off the pallet, sets them on the next free spot and
-  assembles them. Fitting parts and cabling the new rack is still yours.
+  assembles them. With no kits to build it fits PSU, switch and GPU crates into empty bays, and
+  patches each GPU to the rack's switch. Running the power and network cables is still yours.
 
 The desk computer also runs **Upgrades** (armor, carrying capacity, pallet size, turret permit,
 network core) and the
