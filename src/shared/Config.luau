@@ -398,6 +398,18 @@ Config.Skeleton = {
 	Speed = 48,
 }
 
+-- Very rarely, someone is standing far out in the fog, watching. Walk toward
+-- them and they are not there any more.
+Config.Shadows = {
+	CheckEvery = 60, -- seconds between rolls
+	Chance = 0.03,
+	MinDistance = 150, -- how far out they stand (the fog whites out at 230)
+	MaxDistance = 185,
+	VanishAt = 105, -- gone once you are this close
+	Stay = 120, -- seconds before they leave by themselves
+	MaxGroup = 3, -- usually one; sometimes a few stand together
+}
+
 -- The trash can beside the pallet: drop a carried part in for this much back
 Config.Trash = {
 	Spot = Vector3.new(-6.5, 0, 5), -- plot-local, floor-standing
