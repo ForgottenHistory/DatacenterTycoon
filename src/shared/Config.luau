@@ -359,6 +359,36 @@ Config.MatrixLevels = {
 	{ Level = 8, Name = "Loom of Time", Cost = 15000000000, Line = "Yesterday's income arrives today." },
 	{ Level = 9, Name = "Reality Root", Cost = 200000000000, Line = "You compute the room you stand in." },
 } :: { MatrixLevel }
+-- Prestige: once the Matrix has let you all the way in, you can pay it to
+-- reboot reality. Your layer starts over (your skills stay) and you come back
+-- wearing one more thing nobody can miss. Every level keeps what came before.
+export type PrestigeLevel = {
+	Level: number,
+	Name: string, -- your title from this level on
+	Reward: string,
+	Text: string,
+	Cost: number,
+	Color: Color3, -- title, trail and glow
+}
+Config.Prestige = {
+	{ Level = 1, Name = "Rebooted", Reward = "Nameplate", Text = "A title and a star over your head. One more star for every reboot after it.", Cost = 1e12, Color = Color3.fromRGB(120, 255, 170) },
+	{ Level = 2, Name = "Overclocked", Reward = "Data Trail", Text = "A ribbon of light follows where you walk.", Cost = 2e12, Color = Color3.fromRGB(80, 230, 255) },
+	{ Level = 3, Name = "Gold Master", Reward = "Gilded Guns", Text = "Every gun you hold is solid gold.", Cost = 3e12, Color = Color3.fromRGB(255, 200, 40) },
+	{ Level = 4, Name = "Uptime Saint", Reward = "Halo", Text = "A ring of light turns above your head.", Cost = 4e12, Color = Color3.fromRGB(255, 240, 170) },
+	{ Level = 5, Name = "Cluster Lord", Reward = "Orbiting GPUs", Text = "The three best cards ever made circle you wherever you go.", Cost = 5e12, Color = Color3.fromRGB(255, 130, 200) },
+	{ Level = 6, Name = "Gnomekeeper", Reward = "Gnome in a Jar", Text = "One of them, kept on your back. It is not happy.", Cost = 6e12, Color = Color3.fromRGB(255, 120, 60) },
+	{ Level = 7, Name = "Daemon", Reward = "Code Aura", Text = "The Matrix leaks out of the floor under your feet.", Cost = 7e12, Color = Color3.fromRGB(60, 255, 130) },
+	{ Level = 8, Name = "Rack Royalty", Reward = "Crown", Text = "A jewelled crown. The halo moves up to make room.", Cost = 8e12, Color = Color3.fromRGB(190, 120, 255) },
+	{ Level = 9, Name = "Wyrmblood", Reward = "Dragon Wings", Text = "Wings off something you shot down. They still beat.", Cost = 9e12, Color = Color3.fromRGB(255, 80, 40) },
+	{ Level = 10, Name = "The Matrix Itself", Reward = "Living Code", Text = "Your whole body glows through. There is nothing above this.", Cost = 1e13, Color = Color3.fromRGB(255, 255, 255) },
+} :: { PrestigeLevel }
+Config.PrestigeRules = {
+	Income = 0.5, -- every level: this much more GPU income on your layer, so each run back up is quicker
+}
+function Config.PrestigeIncome(level: number?): number
+	return 1 + (level or 0) * Config.PrestigeRules.Income
+end
+
 Config.MatrixSpot = Vector3.new(-12, 0, -6) -- plot-local, floor-standing obelisk
 Config.MatrixFeedTime = 0.3 -- seconds per gulp while holding click on it
 Config.MatrixFeedShare = 0.04 -- of the level's price per gulp

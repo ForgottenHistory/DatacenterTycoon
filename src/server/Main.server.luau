@@ -16,6 +16,7 @@ local TurretService = require(script.Parent.TurretService)
 local BrokerService = require(script.Parent.BrokerService)
 local RobotService = require(script.Parent.RobotService)
 local BuildService = require(script.Parent.BuildService)
+local PrestigeService = require(script.Parent.PrestigeService)
 
 local remotes = Instance.new("Folder")
 remotes.Name = "Remotes"
@@ -160,6 +161,7 @@ local function refresh(floor: Floor)
 	TurretService.SetPowerFactor(floor.Defense, if economy.Draw > economy.Supply then economy.Supply / economy.Draw else 1)
 	local income, load, capacity = economy.Income, economy.Load, economy.Capacity
 	income *= Config.GetDifficulty(data.Easy).Income
+	income *= Config.PrestigeIncome(data.Prestige)
 	income *= floor.IncomeScale * (if os.clock() < floor.CrunchUntil then (Config.GetSkill("Crunch") :: Config.Skill).Value else 1)
 	floor.Income = income
 	setAttr(floor, "Easy", data.Easy == true)
@@ -231,6 +233,7 @@ local function giveWeapon(player: Player, data: DataService.PlayerData)
 		end
 	end
 	local tool = CombatService.BuildTool(weaponOf(player, data))
+	PrestigeService.Gild(tool, (player:GetAttribute("Prestige") :: number?) or 0)
 	tool.Parent = if equipped and character then character else backpack
 end
 
@@ -1151,6 +1154,62 @@ function resetFloor(seat: Seat)
 	notifyRemote:FireClient(player, "Progress reset. One rack, a little cash, and the gnomes don't know you yet.", "alert")
 end
 
+local prestigeFloor: (Seat) -> ()
+
+-- Rebooting reality: the layer starts over, the player comes back one prestige higher
+function actions.Prestige(session, confirm)
+	local home = session.Seat.Home
+	if not home or home ~= session.Floor then
+		return false, "You can only reboot your own layer, from your own layer"
+	end
+	if confirm ~= "REBOOT" or session.Seat.Riding then
+		return false, "Bad request"
+	end
+	local data = home.Data
+	local nxt = Config.Prestige[(data.Prestige or 0) + 1]
+	if not nxt then
+		return false, "There is nothing above this."
+	elseif data.MatrixLevel < #Config.MatrixLevels then
+		return false, `The Matrix has to let you all the way in first (level {#Config.MatrixLevels}).`
+	elseif home.Raid.State == "Active" then
+		return false, "Not while the gnomes are here."
+	elseif data.Cash < nxt.Cost then
+		return false, `Need {Format.Money(nxt.Cost)}`
+	end
+	task.defer(prestigeFloor, session.Seat)
+	return true, "Rebooting reality..."
+end
+
+function prestigeFloor(seat: Seat)
+	local player, old = seat.Player, seat.Home
+	if not old or not old.Open or seats[player] ~= seat then
+		return
+	end
+	local level = (old.Data.Prestige or 0) + 1
+	local info = Config.Prestige[level]
+	if not info or old.Data.Cash < info.Cost or old.Raid.State == "Active" then
+		return
+	end
+	local canSave = old.CanSave
+	local data = DataService.Default()
+	data.Prestige = level
+	data.Skills = table.clone(old.Data.Skills) -- what you have learned is yours to keep
+	data.SkillXp = old.Data.SkillXp
+	data.Easy = old.Data.Easy
+	closeFloor(old)
+	local fresh = openFloor(player, data, canSave)
+	seat.Home = fresh
+	player:SetAttribute("HomeFloor", fresh.Plot.Index)
+	player:SetAttribute("Prestige", level)
+	enter(seat, fresh)
+	place(seat, false)
+	if player.Character then
+		PrestigeService.Dress(player.Character, level)
+	end
+	task.spawn(saveFloor, fresh)
+	notifyRemote:FireAllClients(`{player.DisplayName} rebooted reality: PRESTIGE {level}, {string.upper(info.Name)}. Reward: {info.Reward}.`, "good")
+end
+
 actionRemote.OnServerInvoke = function(player: Player, actionName: any, slot: any, extra: any)
 	local session = sessionOf(player)
 	if not session then
@@ -1219,6 +1278,7 @@ local function onPlayerAdded(player: Player)
 	}
 	seats[player] = seat
 	player:SetAttribute("HomeFloor", home.Plot.Index)
+	player:SetAttribute("Prestige", data.Prestige or 0) -- theirs, whichever layer they stand on
 	enter(seat, home)
 
 	local died = false
@@ -1234,6 +1294,13 @@ local function onPlayerAdded(player: Player)
 			end)
 		end
 		local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
+		task.defer(function()
+			-- once the rest of the character is in: whatever their prestige has earned
+			character:WaitForChild("Head", 10)
+			if character.Parent then
+				PrestigeService.Dress(character, (player:GetAttribute("Prestige") :: number?) or 0)
+			end
+		end)
 		if humanoid then
 			humanoid.Died:Connect(function()
 				died = true
@@ -1651,6 +1718,18 @@ if game:GetService("RunService"):IsStudio() then
 					n += 1
 				end
 			end
+		elseif command == "Prestige" then
+			-- wear this prestige level (0-10) without rebooting anything
+			local level = math.clamp(tonumber(value) or 0, 0, #Config.Prestige)
+			local seat = session.Seat
+			if seat.Home then
+				seat.Home.Data.Prestige = level
+			end
+			session.Player:SetAttribute("Prestige", level)
+			if session.Player.Character then
+				PrestigeService.Dress(session.Player.Character, level)
+			end
+			giveWeapon(session.Player, session.Data)
 		elseif command == "Matrix" then
 			session.Data.MatrixLevel = math.clamp(tonumber(value) or 0, 0, #Config.MatrixLevels)
 			session.Data.MatrixPaid = 0

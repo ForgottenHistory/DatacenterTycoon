@@ -188,6 +188,28 @@ On the ground, anything with a body radius of 3 studs or more (every tank, mechs
 Titan March) collides with the floor only and walks straight through racks and furniture, so the
 big ones can no longer wedge themselves between the servers (`Config.Air.Clip`).
 
+**Prestige.** Once the Matrix has let you all the way in, the last row of MATRIX.EXE lets you pay it
+to reboot reality ($1T the first time, $1T more each time after, `Config.Prestige`). Your layer
+starts over from one rack; your skills and skill XP stay, and every prestige level adds 50% GPU
+income for good, so each climb back is quicker. You come back wearing something everyone on the
+server can see, and each level keeps what came before:
+
+| Prestige | Title | You wear |
+| --- | --- | --- |
+| 1 | Rebooted | A title and a star over your head (one more star per level) |
+| 2 | Overclocked | A ribbon of light behind your feet |
+| 3 | Gold Master | Every gun you hold is solid gold |
+| 4 | Uptime Saint | A turning halo |
+| 5 | Cluster Lord | The three best GPUs in orbit round you |
+| 6 | Gnomekeeper | A gnome in a jar on your back |
+| 7 | Daemon | Matrix code rising from the floor under you |
+| 8 | Rack Royalty | A jewelled crown |
+| 9 | Wyrmblood | Beating dragon wings |
+| 10 | The Matrix Itself | Your whole body glows through |
+
+The gear is built from parts in `server/PrestigeService` and welded to the character;
+`client/Prestige` turns the halo and the orbit and beats the wings.
+
 Turrets built for these: Seismic Thumper and Tectonic Hammer (area slam, no burrowing in range),
 Long Tom Counter-Battery (out-ranges howitzers), Orbital Uplink and Judgement Array (strike the
 biggest thing anywhere on the floor).
@@ -216,5 +238,6 @@ game.ServerStorage.TycoonDebug:Invoke("Turrets")      -- one of every turret, no
 game.ServerStorage.TycoonDebug:Invoke("Spawn", "Imp") -- one gnome of that kind (every kind if omitted)
 game.ServerStorage.TycoonDebug:Invoke("Spawn", "Krumpus") -- a boss: Grimbold, Krumpus, Skullwrench, Malgrim, Zargothrax
 game.ServerStorage.TycoonDebug:Invoke("Spawn", "Carrier") -- an air boss: Baron, Carrier, Ignarax
+game.ServerStorage.TycoonDebug:Invoke("Prestige", 10)     -- wear a prestige level (0-10) without rebooting
 game.ServerStorage.TycoonDebug:Invoke("Wave", "AirRaid")  -- needs 300 compute: FillRacks first
 ```

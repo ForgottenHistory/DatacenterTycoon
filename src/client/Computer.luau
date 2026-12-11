@@ -563,8 +563,78 @@ function Computer.Init(deps: Deps)
 			end)
 			table.insert(rows, { Level = level, Row = r })
 		end
+		-- Past the last level: reboot reality for a prestige level, and what each one gives you
+		local base = #Config.MatrixLevels
+		local reboot = row(w, base + 1, Color3.fromRGB(8, 10, 9), "Reboot...")
+		reboot.Frame.Size = UDim2.new(1, -14, 0, 58)
+		local armedUntil = 0
+		reboot.Button.Activated:Connect(function()
+			if os.clock() < armedUntil then
+				armedUntil = 0
+				reboot.Button.Text = "Reboot..."
+				call("Prestige", "REBOOT", "Victory")
+				return
+			end
+			-- asks twice, like a reset: it wipes the layer
+			armedUntil = os.clock() + 4
+			reboot.Button.Text = "Really?"
+			setStatus("Click again to reboot: racks, cash, upgrades and the Matrix start over. Skills and prestige stay.", false)
+			Sfx.Play("Error")
+			task.delay(4, function()
+				if armedUntil ~= 0 and os.clock() >= armedUntil then
+					armedUntil = 0
+					reboot.Button.Text = "Reboot..."
+				end
+			end)
+		end)
+		local rewards: { { Info: any, Row: Row } } = {}
+		for i, info in Config.Prestige do
+			local r = row(w, base + 1 + i, info.Color, "")
+			r.Button.Visible = false
+			table.insert(rewards, { Info = info, Row = r })
+		end
 		w.Refresh = function()
 			local reached, paid = attr("MatrixLevel", 0), attr("MatrixPaid", 0)
+			local prestige = attr("Prestige", 0)
+			local nextPrestige = Config.Prestige[prestige + 1]
+			local own = player:GetAttribute("OnFloor") == player:GetAttribute("HomeFloor")
+			reboot.Name.Text = if nextPrestige then `REBOOT REALITY   (prestige {prestige} of {#Config.Prestige})` else `PRESTIGE {prestige}: {string.upper(Config.Prestige[prestige].Name)}`
+			reboot.Name.TextColor3 = if reached >= base then MATRIX_GREEN else SHADE
+			reboot.Button.Visible = nextPrestige ~= nil and reached >= base and own
+			if not nextPrestige then
+				reboot.Detail.Text = "There is nothing above this."
+				reboot.Price.Text = "MAX"
+				reboot.Price.TextColor3 = MATRIX_GREEN
+			elseif reached < base then
+				reboot.Detail.Text = `Reach Matrix level {base} first. Then everything starts over, and you come back with something to show for it.`
+				reboot.Price.Text = Format.Money(nextPrestige.Cost)
+				reboot.Price.TextColor3 = SHADE
+			else
+				reboot.Detail.Text = `Wipes this layer (skills stay). You get: {nextPrestige.Reward}, and +{math.floor(Config.PrestigeRules.Income * 100)}% income for good.`
+				priceRow(reboot, nextPrestige.Cost)
+			end
+			for _, item in rewards do
+				local info, r = item.Info, item.Row
+				if info.Level <= prestige then
+					r.Name.Text = `Prestige {info.Level}: {info.Name}  -  {info.Reward}`
+					r.Name.TextColor3 = MATRIX_GREEN
+					r.Detail.Text = info.Text
+					r.Price.Text = "YOURS"
+					r.Price.TextColor3 = MATRIX_GREEN
+				elseif info.Level == prestige + 1 then
+					r.Name.Text = `Prestige {info.Level}: {info.Name}  -  {info.Reward}`
+					r.Name.TextColor3 = DARK
+					r.Detail.Text = info.Text
+					r.Price.Text = Format.Money(info.Cost)
+					r.Price.TextColor3 = DARK
+				else
+					r.Name.Text = `Prestige {info.Level}: ???`
+					r.Name.TextColor3 = SHADE
+					r.Detail.Text = "You would have to see it on someone."
+					r.Price.Text = Format.Money(info.Cost)
+					r.Price.TextColor3 = SHADE
+				end
+			end
 			for _, item in rows do
 				local level, r = item.Level, item.Row
 				local unlocks = Config.MatrixUnlocks(level.Level)

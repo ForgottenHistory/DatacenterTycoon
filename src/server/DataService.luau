@@ -29,6 +29,7 @@ export type PlayerData = {
 	MatrixLevel: number, -- how far the Matrix has let you in (Config.MatrixLevels)
 	MatrixPaid: number, -- money put toward the next level
 	Easy: boolean?, -- this layer plays on Easy (Config.Difficulty)
+	Prestige: number?, -- times this player has rebooted reality (Config.Prestige)
 }
 
 local DataService = {}
@@ -68,6 +69,7 @@ local function defaultData(): PlayerData
 		MatrixLevel = 0,
 		MatrixPaid = 0,
 		Easy = false,
+		Prestige = 0,
 	}
 end
 
@@ -287,6 +289,7 @@ local function reconcile(raw: any): PlayerData
 		data.MatrixLevel = math.min(level, #Config.MatrixLevels)
 	end
 	data.Easy = raw.Easy == true
+	data.Prestige = math.clamp(math.floor(tonumber(raw.Prestige) or 0), 0, #Config.Prestige)
 	return data
 end
 
