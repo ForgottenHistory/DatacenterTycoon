@@ -772,7 +772,7 @@ local holdFill = make("Frame", {
 	Parent = holdBar,
 }, { corner(6) })
 
-type Holding = { Act: Act, Start: number, LostAt: number? }
+type Holding = { Act: Act, Start: number }
 local holding: Holding? = nil
 local hoverAct: Act? = nil
 local pointerDown = false
@@ -863,6 +863,19 @@ local function handsClick(ray: Ray)
 				Sfx.Play(if message then "Plug" else "Grab") -- a message means the far end just went in
 			elseif action == "Insert" or action == "PlaceKit" or action == "PlaceWheel" then
 				Sfx.Play("Slot")
+				local bay = if action == "Insert" then Config.GetBay(act.B) else nil
+				if bay and pointerDown and not holding then
+					-- Still holding the button: carry straight on and push the part home
+					startHold({
+						Key = `Push|{act.A}|{act.B}`,
+						Text = "",
+						Mode = "hold",
+						Action = "Push",
+						A = act.A,
+						B = act.B,
+						Duration = Config.Build.PushTime[bay.Kind],
+					})
+				end
 			elseif action == "PutHamster" then
 				Sfx.Play("Seat")
 			elseif action == "TakeHamster" then
@@ -885,17 +898,8 @@ RunService.RenderStepped:Connect(function()
 		if not pointerDown then
 			stopHold()
 		else
+			-- The pointer is free to wander: a hold lasts as long as the button is down
 			local now = os.clock()
-			if UserInputService.MouseEnabled then
-				-- Let go if the pointer slides off (with a moment of grace: the rack is redrawn mid-hold)
-				if hoverAct and hoverAct.Key == h.Act.Key then
-					h.LostAt = nil
-				elseif not h.LostAt then
-					h.LostAt = now
-				elseif now - h.LostAt > 0.4 then
-					stopHold()
-				end
-			end
 			holdFill.Size = UDim2.fromScale(math.clamp((now - h.Start) / (h.Act.Duration or 1), 0, 1), 1)
 		end
 	end
