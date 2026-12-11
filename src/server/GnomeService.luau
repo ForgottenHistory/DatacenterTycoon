@@ -107,6 +107,7 @@ export type Raid = {
 	ExtraDeaths: number, -- skills: more deaths allowed before a rout
 	LockedUntil: number, -- skills: no GPU can be pulled before this os.clock()
 	Slowed: { [Humanoid]: number }, -- walk speeds of grabbed players, from before they were grabbed
+	Easy: boolean, -- the layer plays Config.Difficulty.Easy
 }
 
 local GnomeService = {}
@@ -166,10 +167,15 @@ local function ownerRoot(raid: Raid, from: Vector3?): BasePart?
 	return best
 end
 
--- No single gnome hit takes more than a share of a player's max health, so a
--- shell can hurt badly but never one-shots someone whose armor is behind
-local function hurtPlayer(humanoid: Humanoid, amount: number)
-	humanoid:TakeDamage(math.min(amount, humanoid.MaxHealth * Config.Raid.MaxHitShare))
+local function difficulty(raid: Raid): Config.Difficulty
+	return Config.GetDifficulty(raid.Easy)
+end
+
+-- On Easy no single gnome hit takes more than a share of a player's max
+-- health, so a shell can hurt badly but never one-shots anyone
+local function hurtPlayer(raid: Raid, humanoid: Humanoid, amount: number)
+	local d = difficulty(raid)
+	humanoid:TakeDamage(math.min(amount * d.EnemyDamage, humanoid.MaxHealth * d.MaxHitShare))
 end
 
 local function damageOwner(raid: Raid, at: Vector3, radius: number, amount: number)
@@ -178,7 +184,7 @@ local function damageOwner(raid: Raid, at: Vector3, radius: number, amount: numb
 		local humanoid = (root.Parent :: Instance):FindFirstChildOfClass("Humanoid")
 		if dist <= radius and humanoid then
 			local falloff = if radius > 0 then 1 - 0.5 * (dist / radius) else 1
-			hurtPlayer(humanoid, amount * falloff)
+			hurtPlayer(raid, humanoid, amount * falloff)
 		end
 	end
 end
@@ -1346,7 +1352,7 @@ local function shootTurret(raid: Raid, g: Gnome, turret: any)
 	raid.Hooks.Fx("EnemyTracer", from, aim)
 	g.Model:SetAttribute("ShotAt", os.clock())
 	if hit then
-		raid.Hooks.DamageTurret(turret, (g.Kind.ShotDamage or 5) * TURRET_DAMAGE_MULT * 0.5)
+		raid.Hooks.DamageTurret(turret, (g.Kind.ShotDamage or 5) * TURRET_DAMAGE_MULT * 0.5 * difficulty(raid).EnemyDamage)
 	end
 end
 
@@ -1369,7 +1375,7 @@ local function shootOwner(raid: Raid, g: Gnome, root: BasePart)
 	if result and not miss and result.Instance:IsDescendantOf(root.Parent :: Instance) then
 		local humanoid = (root.Parent :: Instance):FindFirstChildOfClass("Humanoid")
 		if humanoid then
-			hurtPlayer(humanoid, g.Kind.ShotDamage or 0)
+			hurtPlayer(raid, humanoid, g.Kind.ShotDamage or 0)
 		end
 	end
 end
@@ -1424,7 +1430,7 @@ local function fireShell(raid: Raid, g: Gnome, target: Vector3, slot: string?)
 		damageOwner(raid, target, splash, damage)
 		for _, t in raid.Hooks.GetTurrets() do
 			if (t.Position - target).Magnitude <= splash + 3 then
-				raid.Hooks.DamageTurret(t, damage * TURRET_DAMAGE_MULT)
+				raid.Hooks.DamageTurret(t, damage * TURRET_DAMAGE_MULT * difficulty(raid).EnemyDamage)
 			end
 		end
 		if slot then
@@ -1507,7 +1513,8 @@ local function grabThink(raid: Raid, g: Gnome, dt: number)
 			unlatch(raid, g, false)
 			return
 		end
-		humanoid:TakeDamage(math.min(g.Kind.Grab or 5, humanoid.MaxHealth * Config.Grab.MaxShare) * dt)
+		local d = difficulty(raid)
+		humanoid:TakeDamage(math.min((g.Kind.Grab or 5) * d.EnemyDamage, humanoid.MaxHealth * d.GrabShare) * dt)
 		return
 	end
 	local root = ownerRoot(raid, g.Root.Position)
@@ -1533,7 +1540,7 @@ local function grabThink(raid: Raid, g: Gnome, dt: number)
 end
 
 local deploy: (raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number, near: Vector3?, summoned: boolean?) -> ()
-local waveKind: (kind: Config.GnomeKind, wave: Config.Wave) -> Config.GnomeKind
+local waveKind: (kind: Config.GnomeKind, wave: Config.Wave, d: Config.Difficulty) -> Config.GnomeKind
 
 -- A boss keeps calling reinforcements up through the floor around it
 local function summon(raid: Raid, g: Gnome)
@@ -1547,7 +1554,7 @@ local function summon(raid: Raid, g: Gnome)
 		return
 	end
 	if raid.Wave then
-		kind = waveKind(kind, raid.Wave)
+		kind = waveKind(kind, raid.Wave, difficulty(raid))
 	end
 	local alive = 0
 	for _, other in raid.Gnomes do
@@ -1628,8 +1635,9 @@ end
 local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number): Gnome
 	local c = center(raid)
 	local model, root, humanoid = buildGnome(kind, at, c - at)
-	local mult = Config.GnomeMultiplier(compute)
-	local coop = Config.CoopScale(#raid.Hooks.Targets())
+	local d = difficulty(raid)
+	local mult = Config.GnomeMultiplier(compute, d)
+	local coop = Config.CoopScale(#raid.Hooks.Targets(), d)
 	local fill, label = healthBar(root, kind)
 	local isTank = Config.GnomeBase(kind) == "Tank"
 	local radius = if isTank then 6 * kind.Scale else 1.3 * kind.Scale
@@ -1640,7 +1648,7 @@ local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compu
 		Humanoid = humanoid,
 		Health = kind.Health * mult * coop.Health,
 		MaxHealth = kind.Health * mult * coop.Health,
-		Bounty = math.floor(kind.Bounty * mult * coop.Bounty),
+		Bounty = math.floor(kind.Bounty * mult * coop.Bounty * d.Bounty),
 		Alive = true,
 		ChillUntil = 0,
 		ChillFactor = 1,
@@ -1768,9 +1776,9 @@ end
 -- ── Raid director ────────────────────────────────────────────────────────
 
 -- A kind as this special wave sends it: same gnome, different numbers
-function waveKind(kind: Config.GnomeKind, wave: Config.Wave): Config.GnomeKind
+function waveKind(kind: Config.GnomeKind, wave: Config.Wave, d: Config.Difficulty): Config.GnomeKind
 	local k = table.clone(kind)
-	k.Health *= wave.Health or 1
+	k.Health *= 1 + ((wave.Health or 1) - 1) * (if (wave.Health or 1) > 1 then d.WaveHealth else 1)
 	k.Speed *= wave.Speed or 1
 	k.Bounty = math.max(math.floor(k.Bounty * (wave.Bounty or 1)), 1)
 	if not kind.Boss then
@@ -1843,12 +1851,13 @@ local function launch(raid: Raid, compute: number)
 	raid.Routed = false
 	local wave: Config.Wave? = Config.GetWave(raid.ForceWave)
 	raid.ForceWave = nil
-	if not wave and raid.RaidNumber >= Config.WaveRules.FirstRaid then
-		wave = worldWave -- the same weather on every floor
+	local d = difficulty(raid)
+	if not wave and raid.RaidNumber >= Config.WaveRules.FirstRaid and raid.Rng:NextNumber() < d.WaveOdds then
+		wave = worldWave -- the same weather on every floor (Easy layers dodge it more often than not)
 	end
 	raid.Wave = wave
 	raid.Hooks.Set("Wave", if wave then wave.Id else "")
-	local coop = Config.CoopScale(#raid.Hooks.Targets())
+	local coop = Config.CoopScale(#raid.Hooks.Targets(), d)
 	local list = compose(raid, compute, (if wave then wave.Budget or 1 else 1) * coop.Budget)
 	local c = center(raid)
 	local boss: Config.GnomeKind? = nil
@@ -1885,7 +1894,7 @@ local function launch(raid: Raid, compute: number)
 	if wave then
 		local sent: { [Config.GnomeKind]: Config.GnomeKind } = {}
 		for i, kind in list do
-			sent[kind] = sent[kind] or waveKind(kind, wave)
+			sent[kind] = sent[kind] or waveKind(kind, wave, d)
 			list[i] = sent[kind]
 		end
 	end
@@ -1933,13 +1942,13 @@ local function direct(raid: Raid)
 				set("RaidAt", 0)
 			else
 				if not raid.NextAt then
-					raid.NextAt = now + (if raid.HadRaid then R.Interval else R.FirstDelay)
+					raid.NextAt = now + (if raid.HadRaid then difficulty(raid).Interval else difficulty(raid).FirstDelay)
 				elseif #raid.Hooks.Targets() == 0 then
 					raid.NextAt += 0.5 -- nobody on this layer: the clock stands still
 				end
 				local remaining = (raid.NextAt :: number) - now
 				set("RaidAt", Workspace:GetServerTimeNow() + remaining)
-				if remaining <= R.WarningTime then
+				if remaining <= difficulty(raid).Warning then
 					setState(raid, "Incoming")
 					raid.Hooks.Notify("Gnomes are coming for your GPUs!", "alert")
 				end
@@ -1966,7 +1975,7 @@ local function direct(raid: Raid)
 				raid.Wave = nil
 				set("Wave", "")
 				setState(raid, "Calm")
-				raid.NextAt = now + R.Interval
+				raid.NextAt = now + difficulty(raid).Interval
 				if raid.Routed then
 					raid.Routed = false
 				else
@@ -2005,6 +2014,7 @@ function GnomeService.Start(hooks: Hooks): Raid
 		ExtraDeaths = 0,
 		LockedUntil = 0,
 		Slowed = {},
+		Easy = false,
 	}
 	hooks.Set("Wave", "")
 	hooks.Set("BossName", "")
@@ -2039,7 +2049,7 @@ function GnomeService.PlayerDied(raid: Raid): boolean
 	end
 	raid.Deaths += 1
 	local crew = math.max(#raid.Hooks.Targets(), 1)
-	local limit = Config.Rout.Deaths + (crew - 1) * Config.Rout.PerExtra + raid.ExtraDeaths
+	local limit = Config.Rout.Deaths + (crew - 1) * difficulty(raid).RoutPerExtra + raid.ExtraDeaths
 	if raid.Deaths < limit then
 		local left = limit - raid.Deaths
 		raid.Hooks.Notify(`Down {raid.Deaths}/{limit}. {left} more and the gnomes take the floor.`, "bad")
@@ -2065,12 +2075,30 @@ function GnomeService.CallEarly(raid: Raid): number?
 		return nil
 	end
 	local now = os.clock()
-	local skipped = (raid.NextAt :: number) - R.WarningTime - now
+	local warning = difficulty(raid).Warning
+	local skipped = (raid.NextAt :: number) - warning - now
 	if skipped < Config.SkipRaid.MinSeconds then
 		return nil
 	end
-	raid.NextAt = now + R.WarningTime -- the director sees this and sounds the warning
+	raid.NextAt = now + warning -- the director sees this and sounds the warning
 	return skipped
+end
+
+-- Switches the layer between Normal and Easy. Only while no raid is on; the
+-- countdown to the next one stretches or shrinks to the new pace.
+function GnomeService.SetEasy(raid: Raid, easy: boolean): boolean
+	if raid.State == "Active" then
+		return false
+	end
+	if raid.Easy ~= easy then
+		local before = difficulty(raid)
+		raid.Easy = easy
+		local after = difficulty(raid)
+		if raid.State == "Calm" and raid.NextAt and raid.HadRaid then
+			raid.NextAt = math.max((raid.NextAt :: number) + after.Interval - before.Interval, os.clock() + after.Warning + 1)
+		end
+	end
+	return true
 end
 
 -- Studio testing: the next raid will be this special wave, and starts in a few seconds

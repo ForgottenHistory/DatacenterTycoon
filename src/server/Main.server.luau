@@ -159,8 +159,10 @@ local function refresh(floor: Floor)
 	-- Short on power: the GPUs slow down, and so do the turrets
 	TurretService.SetPowerFactor(floor.Defense, if economy.Draw > economy.Supply then economy.Supply / economy.Draw else 1)
 	local income, load, capacity = economy.Income, economy.Load, economy.Capacity
+	income *= Config.GetDifficulty(data.Easy).Income
 	income *= floor.IncomeScale * (if os.clock() < floor.CrunchUntil then (Config.GetSkill("Crunch") :: Config.Skill).Value else 1)
 	floor.Income = income
+	setAttr(floor, "Easy", data.Easy == true)
 	setAttr(floor, "MatrixLevel", data.MatrixLevel)
 	setAttr(floor, "MatrixPaid", data.MatrixPaid)
 	PlotService.RenderMatrix(floor.Plot, data.MatrixLevel, data.MatrixPaid)
@@ -454,6 +456,7 @@ local function openFloor(host: Player, data: DataService.PlayerData, canSave: bo
 			TurretService.RepairAll(defense)
 		end,
 	})
+	GnomeService.SetEasy(floor.Raid, data.Easy == true)
 	TurretService.SetRaid(defense, floor.Raid)
 	floor.Robots = RobotService.New({
 		Plot = plot,
@@ -697,6 +700,25 @@ function actions.SkipRaid(session)
 	local bonus = math.floor(session.Floor.Income * remaining * Config.SkipRaid.Share)
 	session.Data.Cash += bonus
 	notify(session.Floor, `{session.Player.DisplayName} called the gnomes in early: +{Format.Money(bonus)}`, "good")
+	return true, nil
+end
+
+-- Normal or Easy for the whole layer; anyone on it can flip it, but not mid-raid
+function actions.Difficulty(session, slot)
+	local easy = slot == "Easy"
+	local floor = session.Floor
+	if floor.Data.Easy == easy then
+		return true, nil
+	end
+	if not GnomeService.SetEasy(floor.Raid, easy) then
+		return false, "Not while the gnomes are here. Change it between raids."
+	end
+	floor.Data.Easy = easy
+	if easy then
+		notify(floor, `{session.Player.DisplayName} set this layer to EASY: softer raids, but GPUs earn {math.floor(Config.Difficulty.Easy.Income * 100)}% and gnomes pay {math.floor(Config.Difficulty.Easy.Bounty * 100)}%.`, "good")
+	else
+		notify(floor, `{session.Player.DisplayName} set this layer to NORMAL. Full pay, full gnomes.`, "alert")
+	end
 	return true, nil
 end
 
@@ -1314,7 +1336,7 @@ fireRemote.OnServerEvent:Connect(function(player: Player, aim: any, claimed: any
 	seat.LastShot = now
 	-- the gun as this player's skills make it
 	local weapon = table.clone(base)
-	weapon.Damage *= 1 + skillValue(player, "GunDamage") + skillValue(player, "GunDamage2")
+	weapon.Damage *= (1 + skillValue(player, "GunDamage") + skillValue(player, "GunDamage2")) * Config.GetDifficulty(floor.Data.Easy).GunDamage
 	if overdrive then
 		weapon.Damage *= Config.SkillRules.OverdriveDamage
 	end
@@ -1363,7 +1385,7 @@ abilityRemote.OnServerEvent:Connect(function(player: Player, id: any, point: any
 			point = here + offset.Unit * 110
 		end
 		local gun = Config.GetWeapon(seat.Weapon) or Config.Weapons[1]
-		local damage = gun.Damage * (1 + skillValue(player, "GunDamage") + skillValue(player, "GunDamage2")) * skill.Value
+		local damage = gun.Damage * (1 + skillValue(player, "GunDamage") + skillValue(player, "GunDamage2")) * skill.Value * Config.GetDifficulty(floor.Data.Easy).GunDamage
 		local raid = floor.Raid
 		fx("Shell", here + Vector3.new(0, 2, 0), point, 0.6, radius)
 		task.delay(0.6, function()

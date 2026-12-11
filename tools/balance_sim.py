@@ -1,6 +1,6 @@
 """Raid balance simulation, read straight from src/shared/Config.luau.
 
-    python tools/balance_sim.py [crew]
+    python tools/balance_sim.py [crew] [easy]
 
 Part 1, per Matrix level: a datacenter that just reached the level ("early", 8 of the
 newest GPU) and one about to leave it ("late", 40 of them). How long the crew's guns and
@@ -17,6 +17,7 @@ import re
 import sys
 
 CREW = int(sys.argv[1]) if len(sys.argv) > 1 else 3
+EASY = len(sys.argv) > 2 and sys.argv[2].lower() == "easy"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = open(os.path.join(ROOT, "src", "shared", "Config.luau"), encoding="utf-8").read()
 
@@ -73,8 +74,17 @@ MAX_ALIVE = field("Raid", "MaxAlive")
 LIFETIME = field("Raid", "Lifetime")
 COOP_BUDGET = field("Coop", "Budget")
 COOP_HEALTH = field("Coop", "Health")
-MAX_HIT = field("Raid", "MaxHitShare")
-GRAB_SHARE = field("Grab", "MaxShare")
+D = {d["Id"]: d for d in entries("Difficulty")}["Easy" if EASY else "Normal"]
+MAX_HIT = D["MaxHitShare"]
+GRAB_SHARE = D["GrabShare"]
+COOP_HEALTH *= D["CoopHealth"]
+for _g in GUNS:
+    _g["Damage"] *= D["GunDamage"]
+for _g in GNOMES:
+    if "ShotDamage" in _g:
+        _g["ShotDamage"] *= D["EnemyDamage"]
+    if "Grab" in _g:
+        _g["Grab"] *= D["EnemyDamage"]
 
 # Assumptions about play, not config
 GUN_UPTIME = 0.6      # share of a raid a player is actually landing shots
@@ -88,7 +98,7 @@ HITS_PER_GNOME = {"Cone": 2.5, "Chain": 3, "Splash": 1.4}
 def multiplier(c):
     if c < 2000:
         return 1 + c / 500
-    return 5 + 1.5 * math.log10(c / 2000)
+    return 5 + D["GnomeGrowth"] * math.log10(c / 2000)
 
 
 def budget(c):
@@ -147,7 +157,7 @@ def short(x):
 def part1():
     cb, ch = 1 + (CREW - 1) * COOP_BUDGET, 1 + (CREW - 1) * COOP_HEALTH
     titan = WAVES.get("Titans", {})
-    print(f"== Raids vs. a crew of {CREW} (gnomes x{cb:.2g}, health x{ch:.2g}) ==")
+    print(f"== {D['Name']}: raids vs. a crew of {CREW} (gnomes x{cb:.2g}, health x{ch:.2g}) ==")
     print(f"{'Lvl':>3} {'stage':>5} {'compute':>8} {'gM':>5} {'#':>3} {'raid HP':>8} {'boss HP':>8}  {'gun':<20} {'guns DPS':>8}  {'turrets':<26} {'tur DPS':>8} {'clear':>6} {'boss':>6} {'titan':>6} {'guns only':>9}")
     for level in range(len(MATRIX) + 1):
         gpu = [g for g in GPUS if g["Tier"] - 1 <= level][-1]
@@ -163,7 +173,7 @@ def part1():
             tn, tname, tdps = turret_dps(level, c)
             tdps *= TURRET_UPTIME
             dps = gdps + tdps
-            tt = hp * titan.get("Health", 1) * titan.get("Budget", 1) / dps
+            tt = hp * (1 + (titan.get("Health", 1) - 1) * D["WaveHealth"]) * titan.get("Budget", 1) / dps
             print(f"{level:>3} {stage:>5} {short(c):>8} {m:>5.1f} {n:>3.0f} {short(hp):>8} {short(boss_hp):>8}  {gun['Name']:<20} {short(gdps):>8}  {f'{tn}x {tname}':<26} {short(tdps):>8} {hp / dps:>5.0f}s {(hp + boss_hp) / dps:>5.0f}s {tt:>5.0f}s {(hp + boss_hp) / gdps:>8.0f}s")
     print(f"clear/boss/titan: seconds of the whole crew's output to kill everything (gnomes give up after {LIFETIME:.0f}s).")
     print("guns only: the boss raid with no turrets at all.\n")

@@ -1410,6 +1410,41 @@ skipButton.Activated:Connect(function()
 	Sfx.Play(if ok and success then "Buy" else "Error")
 end)
 
+-- Easy mode for the whole layer, beside the raid panel. Only between raids.
+local easyButton = make("TextButton", {
+	Position = UDim2.fromOffset(258, 64),
+	Size = UDim2.fromOffset(72, 66),
+	BackgroundColor3 = Color3.fromRGB(20, 22, 28),
+	BackgroundTransparency = 0.15,
+	Font = Enum.Font.GothamBlack,
+	TextScaled = true,
+	TextColor3 = Color3.new(1, 1, 1),
+	Text = "",
+	AutoButtonColor = true,
+	Parent = gui,
+}, { corner(12), make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }) })
+local easyBusy = false
+easyButton.Activated:Connect(function()
+	if easyBusy then
+		return
+	end
+	if player:GetAttribute("RaidState") == "Active" then
+		toast("Not while the gnomes are here. Change it between raids.", false)
+		Sfx.Play("Error")
+		return
+	end
+	easyBusy = true
+	local want = if player:GetAttribute("Easy") then "Normal" else "Easy"
+	local ok, success, message = pcall(function()
+		return actionRemote:InvokeServer("Difficulty", want, "")
+	end)
+	easyBusy = false
+	Sfx.Play(if ok and success then "Buy" else "Error")
+	if ok and not success and message then
+		toast(message, false)
+	end
+end)
+
 local alertLabel = make("TextLabel", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.28),
@@ -1486,7 +1521,7 @@ task.spawn(function()
 		end
 		-- "SKIP +$X": what the server will pay if the countdown is called off now
 		local skipped = if state == "Calm" and compute > 0
-			then ((player:GetAttribute("RaidAt") :: number?) or 0) - Workspace:GetServerTimeNow() - Config.Raid.WarningTime
+			then ((player:GetAttribute("RaidAt") :: number?) or 0) - Workspace:GetServerTimeNow() - Config.GetDifficulty(player:GetAttribute("Easy") == true).Warning
 			else 0
 		local income = (player:GetAttribute("Income") :: number?) or 0
 		skipButton.Visible = skipped >= Config.SkipRaid.MinSeconds
@@ -1494,6 +1529,10 @@ task.spawn(function()
 			skipButton.Text = `SKIP +{Format.Money(math.floor(income * skipped * Config.SkipRaid.Share))}`
 		end
 		raidLabel.Size = if skipButton.Visible then UDim2.new(1, -124, 0, 22) else UDim2.new(1, -20, 0, 22)
+		local easy = player:GetAttribute("Easy") == true
+		easyButton.Text = if easy then "EASY\nON" else "EASY\nOFF"
+		easyButton.BackgroundColor3 = if easy then Color3.fromRGB(60, 170, 90) else Color3.fromRGB(20, 22, 28)
+		easyButton.TextTransparency = if state == "Active" then 0.6 else 0
 		-- Grab the gun when a raid kicks off, unless you're mid-build
 		if state == "Active" and lastRaidState ~= "Active" and currentTool == nil and not pointerDown then
 			selectTool(tools[1])

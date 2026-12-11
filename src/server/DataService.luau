@@ -27,6 +27,7 @@ export type PlayerData = {
 	GridWatts: number, -- what the breaker supplies before any wheels
 	MatrixLevel: number, -- how far the Matrix has let you in (Config.MatrixLevels)
 	MatrixPaid: number, -- money put toward the next level
+	Easy: boolean?, -- this layer plays on Easy (Config.Difficulty)
 }
 
 local DataService = {}
@@ -64,6 +65,7 @@ local function defaultData(): PlayerData
 		GridWatts = Config.Power.BaseSupply,
 		MatrixLevel = 0,
 		MatrixPaid = 0,
+		Easy = false,
 	}
 end
 
@@ -277,6 +279,7 @@ local function reconcile(raw: any): PlayerData
 		end
 		data.MatrixLevel = math.min(level, #Config.MatrixLevels)
 	end
+	data.Easy = raw.Easy == true
 	return data
 end
 
