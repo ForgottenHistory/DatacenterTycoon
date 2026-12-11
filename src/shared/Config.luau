@@ -322,15 +322,15 @@ export type CoreTier = { Tier: number, Name: string, Cost: number, Capacity: num
 Config.CoreTiers = {
 	{ Tier = 1, Name = "Office Switch", Cost = 0, Capacity = 10, Level = 0 },
 	{ Tier = 2, Name = "Rack Router", Cost = 400, Capacity = 60, Level = 0 },
-	{ Tier = 3, Name = "Core Router", Cost = 6000, Capacity = 400, Level = 1 },
-	{ Tier = 4, Name = "Fiber Backbone", Cost = 70000, Capacity = 2500, Level = 2 },
-	{ Tier = 5, Name = "Hyperscale Spine", Cost = 600000, Capacity = 20000, Level = 3 },
-	{ Tier = 6, Name = "Planetary Mesh", Cost = 7000000, Capacity = 150000, Level = 4 },
-	{ Tier = 7, Name = "Stellar Relay", Cost = 80000000, Capacity = 1000000, Level = 5 },
-	{ Tier = 8, Name = "Galactic Trunk", Cost = 1000000000, Capacity = 8000000, Level = 6 },
-	{ Tier = 9, Name = "Wormhole Uplink", Cost = 12000000000, Capacity = 60000000, Level = 7 },
-	{ Tier = 10, Name = "Spacetime Conduit", Cost = 140000000000, Capacity = 500000000, Level = 8 },
-	{ Tier = 11, Name = "The Source", Cost = 1800000000000, Capacity = 1000000000000, Level = 9 },
+	{ Tier = 3, Name = "Core Router", Cost = 4000, Capacity = 400, Level = 1 },
+	{ Tier = 4, Name = "Fiber Backbone", Cost = 40000, Capacity = 2500, Level = 2 },
+	{ Tier = 5, Name = "Hyperscale Spine", Cost = 300000, Capacity = 20000, Level = 3 },
+	{ Tier = 6, Name = "Planetary Mesh", Cost = 2500000, Capacity = 150000, Level = 4 },
+	{ Tier = 7, Name = "Stellar Relay", Cost = 20000000, Capacity = 1000000, Level = 5 },
+	{ Tier = 8, Name = "Galactic Trunk", Cost = 150000000, Capacity = 8000000, Level = 6 },
+	{ Tier = 9, Name = "Wormhole Uplink", Cost = 1200000000, Capacity = 60000000, Level = 7 },
+	{ Tier = 10, Name = "Spacetime Conduit", Cost = 10000000000, Capacity = 500000000, Level = 8 },
+	{ Tier = 11, Name = "The Source", Cost = 100000000000, Capacity = 1000000000000, Level = 9 },
 } :: { CoreTier }
 
 -- ── The Matrix ───────────────────────────────────────────────────────────
@@ -345,8 +345,8 @@ Config.MatrixLevels = {
 	{ Level = 5, Name = "Dark Tithe", Cost = 12000000, Line = "Something heavy moves behind the fog." },
 	{ Level = 6, Name = "Event Horizon", Cost = 150000000, Line = "Light bends around your servers." },
 	{ Level = 7, Name = "Wormhole Charter", Cost = 2000000000, Line = "Your cables now leave the building." },
-	{ Level = 8, Name = "Loom of Time", Cost = 30000000000, Line = "Yesterday's income arrives today." },
-	{ Level = 9, Name = "Reality Root", Cost = 500000000000, Line = "You compute the room you stand in." },
+	{ Level = 8, Name = "Loom of Time", Cost = 15000000000, Line = "Yesterday's income arrives today." },
+	{ Level = 9, Name = "Reality Root", Cost = 200000000000, Line = "You compute the room you stand in." },
 } :: { MatrixLevel }
 Config.MatrixSpot = Vector3.new(-12, 0, -6) -- plot-local, floor-standing obelisk
 Config.MatrixFeedTime = 0.3 -- seconds per gulp while holding click on it
@@ -388,7 +388,7 @@ Config.SkipRaid = {
 -- they are carrying leaves with them, and they loot some cash on the way out
 Config.Rout = {
 	Deaths = 3, -- deaths in one raid, for a player alone
-	PerExtra = 2, -- more allowed for each extra player on the layer
+	PerExtra = 3, -- more allowed for each extra player on the layer
 	Fine = 0.1, -- share of your cash they take
 }
 
@@ -567,25 +567,25 @@ export type Weapon = {
 -- Railgun on, like the gnomes they have to stop; the rest trade that raw
 -- damage for a cone, a blast or reach.
 Config.Weapons = {
-	{ Id = "GunPistol", Look = 1, Name = "Pistol", Cost = 0, Damage = 30, FireRate = 3, Range = 220, Splash = 0, Color = Color3.fromRGB(230, 230, 230), Level = 0, Hint = "The one you came in with." },
-	{ Id = "GunSmg", Look = 2, Name = "SMG", Cost = 600, Damage = 28, FireRate = 9, Range = 200, Splash = 0, Color = Color3.fromRGB(255, 200, 60), Level = 1, Hint = "Fast and cheap." },
-	{ Id = "GunRifle", Look = 3, Name = "Battle Rifle", Cost = 6000, Damage = 110, FireRate = 5, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 120, 40), Level = 2, Hint = "Solid all-rounder." },
-	{ Id = "GunMinigun", Look = 4, Name = "Minigun", Cost = 50000, Damage = 100, FireRate = 18, Range = 220, Splash = 0, Color = Color3.fromRGB(255, 60, 60), Level = 3, Hint = "A lot of bullets." },
-	{ Id = "GunPlasma", Look = 5, Name = "Plasma Cannon", Cost = 400000, Damage = 900, FireRate = 3, Range = 260, Splash = 10, Color = Color3.fromRGB(80, 255, 255), Level = 4, Hint = "Every shot bursts." },
-	{ Id = "GunRail", Look = 6, Name = "Railgun", Cost = 5000000, Damage = 9000, FireRate = 2, Range = 320, Splash = 0, Color = Color3.fromRGB(120, 160, 255), Level = 5, Hint = "Slow, heavy slugs." },
-	{ Id = "GunAntimatter", Look = 7, Name = "Antimatter Repeater", Cost = 60000000, Damage = 9000, FireRate = 12, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 90, 220), Level = 6, Hint = "A railgun that doesn't stop." },
-	{ Id = "GunSingularity", Look = 8, Name = "Singularity Launcher", Cost = 800000000, Damage = 250000, FireRate = 2.5, Range = 280, Splash = 14, Color = Color3.fromRGB(170, 90, 255), Level = 7, Hint = "Small black holes, wide blast." },
-	{ Id = "GunChrono", Look = 9, Name = "Chrono Lance", Cost = 12000000000, Damage = 450000, FireRate = 8, Range = 320, Splash = 0, Color = Color3.fromRGB(130, 220, 255), Level = 8, Hint = "Hits before you fire." },
-	{ Id = "GunEraser", Look = 10, Name = "Reality Eraser", Cost = 200000000000, Damage = 6000000, FireRate = 4, Range = 320, Splash = 16, Color = Color3.fromRGB(255, 255, 255), Level = 9, Hint = "What it hits was never there." },
+	{ Id = "GunPistol", Look = 1, Name = "Pistol", Cost = 0, Damage = 60, FireRate = 3, Range = 220, Splash = 0, Color = Color3.fromRGB(230, 230, 230), Level = 0, Hint = "The one you came in with." },
+	{ Id = "GunSmg", Look = 2, Name = "SMG", Cost = 600, Damage = 56, FireRate = 9, Range = 200, Splash = 0, Color = Color3.fromRGB(255, 200, 60), Level = 1, Hint = "Fast and cheap." },
+	{ Id = "GunRifle", Look = 3, Name = "Battle Rifle", Cost = 6000, Damage = 220, FireRate = 5, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 120, 40), Level = 2, Hint = "Solid all-rounder." },
+	{ Id = "GunMinigun", Look = 4, Name = "Minigun", Cost = 50000, Damage = 200, FireRate = 18, Range = 220, Splash = 0, Color = Color3.fromRGB(255, 60, 60), Level = 3, Hint = "A lot of bullets." },
+	{ Id = "GunPlasma", Look = 5, Name = "Plasma Cannon", Cost = 400000, Damage = 1800, FireRate = 3, Range = 260, Splash = 10, Color = Color3.fromRGB(80, 255, 255), Level = 4, Hint = "Every shot bursts." },
+	{ Id = "GunRail", Look = 6, Name = "Railgun", Cost = 5000000, Damage = 18000, FireRate = 2, Range = 320, Splash = 0, Color = Color3.fromRGB(120, 160, 255), Level = 5, Hint = "Slow, heavy slugs." },
+	{ Id = "GunAntimatter", Look = 7, Name = "Antimatter Repeater", Cost = 60000000, Damage = 18000, FireRate = 12, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 90, 220), Level = 6, Hint = "A railgun that doesn't stop." },
+	{ Id = "GunSingularity", Look = 8, Name = "Singularity Launcher", Cost = 800000000, Damage = 500000, FireRate = 2.5, Range = 280, Splash = 14, Color = Color3.fromRGB(170, 90, 255), Level = 7, Hint = "Small black holes, wide blast." },
+	{ Id = "GunChrono", Look = 9, Name = "Chrono Lance", Cost = 12000000000, Damage = 900000, FireRate = 8, Range = 320, Splash = 0, Color = Color3.fromRGB(130, 220, 255), Level = 8, Hint = "Hits before you fire." },
+	{ Id = "GunEraser", Look = 10, Name = "Reality Eraser", Cost = 200000000000, Damage = 12000000, FireRate = 4, Range = 320, Splash = 16, Color = Color3.fromRGB(255, 255, 255), Level = 9, Hint = "What it hits was never there." },
 	-- Side arms with a job
-	{ Id = "GunShotgun", Sound = "Shotgun", Look = 2, Name = "Shotgun", Cost = 900, Damage = 90, FireRate = 1.6, Range = 50, Splash = 0, Cone = 12, Color = Color3.fromRGB(235, 170, 110), Level = 1, Hint = "Hits every gnome in a short cone." },
-	{ Id = "GunGrenade", Sound = "Grenade", Look = 3, Name = "Grenade Launcher", Cost = 8000, Damage = 260, FireRate = 1.3, Range = 180, Splash = 9, Color = Color3.fromRGB(140, 200, 70), Level = 2, Hint = "Lobs a blast into a crowd." },
-	{ Id = "GunMarksman", Sound = "Marksman", Look = 3, Name = "Marksman Rifle", Cost = 60000, Damage = 2600, FireRate = 0.8, Range = 420, Splash = 0, Color = Color3.fromRGB(200, 60, 90), Level = 3, Hint = "One big shot from very far away." },
-	{ Id = "GunFlak", Sound = "Flak", Look = 4, Name = "Flak Cannon", Cost = 500000, Damage = 800, FireRate = 2.5, Range = 60, Splash = 0, Cone = 14, Color = Color3.fromRGB(255, 150, 90), Level = 4, Hint = "A wall of shrapnel. Short cone." },
-	{ Id = "GunRocket", Sound = "Rocket", Look = 5, Name = "Rocket Pod", Cost = 6000000, Damage = 9000, FireRate = 1.5, Range = 240, Splash = 12, Color = Color3.fromRGB(255, 220, 80), Level = 5, Hint = "Rockets. Big blast." },
-	{ Id = "GunArc", Sound = "Arc", Look = 7, Name = "Arc Thrower", Cost = 70000000, Damage = 9000, FireRate = 8, Range = 65, Splash = 0, Cone = 18, Color = Color3.fromRGB(90, 200, 255), Level = 6, Hint = "A fan of lightning. Fries whatever is close." },
-	{ Id = "GunGauss", Sound = "Gauss", Look = 6, Name = "Gauss Lance", Cost = 900000000, Damage = 1200000, FireRate = 0.7, Range = 450, Splash = 0, Color = Color3.fromRGB(90, 255, 160), Level = 7, Hint = "For the one gnome that has to die now." },
-	{ Id = "GunNova", Sound = "Nova", Look = 9, Name = "Nova Scattergun", Cost = 14000000000, Damage = 1000000, FireRate = 2.5, Range = 75, Splash = 0, Cone = 16, Color = Color3.fromRGB(255, 130, 200), Level = 8, Hint = "A cone of small suns." },
+	{ Id = "GunShotgun", Sound = "Shotgun", Look = 2, Name = "Shotgun", Cost = 900, Damage = 180, FireRate = 1.6, Range = 50, Splash = 0, Cone = 12, Color = Color3.fromRGB(235, 170, 110), Level = 1, Hint = "Hits every gnome in a short cone." },
+	{ Id = "GunGrenade", Sound = "Grenade", Look = 3, Name = "Grenade Launcher", Cost = 8000, Damage = 520, FireRate = 1.3, Range = 180, Splash = 9, Color = Color3.fromRGB(140, 200, 70), Level = 2, Hint = "Lobs a blast into a crowd." },
+	{ Id = "GunMarksman", Sound = "Marksman", Look = 3, Name = "Marksman Rifle", Cost = 60000, Damage = 5200, FireRate = 0.8, Range = 420, Splash = 0, Color = Color3.fromRGB(200, 60, 90), Level = 3, Hint = "One big shot from very far away." },
+	{ Id = "GunFlak", Sound = "Flak", Look = 4, Name = "Flak Cannon", Cost = 500000, Damage = 1600, FireRate = 2.5, Range = 60, Splash = 0, Cone = 14, Color = Color3.fromRGB(255, 150, 90), Level = 4, Hint = "A wall of shrapnel. Short cone." },
+	{ Id = "GunRocket", Sound = "Rocket", Look = 5, Name = "Rocket Pod", Cost = 6000000, Damage = 18000, FireRate = 1.5, Range = 240, Splash = 12, Color = Color3.fromRGB(255, 220, 80), Level = 5, Hint = "Rockets. Big blast." },
+	{ Id = "GunArc", Sound = "Arc", Look = 7, Name = "Arc Thrower", Cost = 70000000, Damage = 18000, FireRate = 8, Range = 65, Splash = 0, Cone = 18, Color = Color3.fromRGB(90, 200, 255), Level = 6, Hint = "A fan of lightning. Fries whatever is close." },
+	{ Id = "GunGauss", Sound = "Gauss", Look = 6, Name = "Gauss Lance", Cost = 900000000, Damage = 2400000, FireRate = 0.7, Range = 450, Splash = 0, Color = Color3.fromRGB(90, 255, 160), Level = 7, Hint = "For the one gnome that has to die now." },
+	{ Id = "GunNova", Sound = "Nova", Look = 9, Name = "Nova Scattergun", Cost = 14000000000, Damage = 2000000, FireRate = 2.5, Range = 75, Splash = 0, Cone = 16, Color = Color3.fromRGB(255, 130, 200), Level = 8, Hint = "A cone of small suns." },
 } :: { Weapon }
 
 local weaponsById: { [string]: Weapon } = {}
@@ -671,7 +671,7 @@ Config.GnomeKinds = {
 	-- The gnome war machine: suits, guns the size of a house, things that walk
 	{
 		Id = "Suit", Name = "Power Suit Gnome", Base = "Soldier", Health = 9000, Speed = 13, Bounty = 40000, Cost = 35, UnlockCompute = 45000, Weight = 3, Scale = 1.7, Steals = 0,
-		ShotDamage = 60, ShotInterval = 0.35, ShotRange = 75,
+		ShotDamage = 40, ShotInterval = 0.5, ShotRange = 75,
 	},
 	{
 		Id = "Howitzer", Name = "Gnome Howitzer", Base = "Tank", Health = 12000, Speed = 5, Bounty = 150000, Cost = 70, UnlockCompute = 80000, Weight = 1, Scale = 1.15, Steals = 0,
@@ -679,18 +679,18 @@ Config.GnomeKinds = {
 	},
 	{
 		Id = "Mech", Name = "Gnome Mech", Base = "Brute", Brain = "Soldier", Health = 45000, Speed = 9, Bounty = 400000, Cost = 90, UnlockCompute = 250000, Weight = 1.5, Scale = 3, Steals = 0,
-		ShotDamage = 180, ShotInterval = 0.5, ShotRange = 90,
+		ShotDamage = 120, ShotInterval = 0.8, ShotRange = 90,
 	},
 	{
 		Id = "Cruiser", Name = "Land Cruiser", Base = "Tank", Health = 140000, Speed = 5, Bounty = 1500000, Cost = 150, UnlockCompute = 500000, Weight = 0.7, Scale = 2.1, Steals = 0,
-		ShotDamage = 900, ShotInterval = 2.2, ShotRange = 120, Splash = 12,
+		ShotDamage = 600, ShotInterval = 2.6, ShotRange = 120, Splash = 12,
 	},
 	-- ...and then something else answers the call
-	{ Id = "Grasper", Name = "Grave Grasper", Base = "Thief", Brain = "Grab", Burrow = true, Grab = 900, Health = 6000, Speed = 24, Bounty = 90000, Cost = 18, UnlockCompute = 1200000, Weight = 3, Scale = 1, Steals = 0 },
+	{ Id = "Grasper", Name = "Grave Grasper", Base = "Thief", Brain = "Grab", Burrow = true, Grab = 300, Health = 6000, Speed = 24, Bounty = 90000, Cost = 18, UnlockCompute = 1200000, Weight = 3, Scale = 1, Steals = 0 },
 	{ Id = "Imp", Name = "Imp", Base = "Thief", Health = 3500, Speed = 25, Bounty = 60000, Cost = 15, UnlockCompute = 800000, Weight = 5, Scale = 0.85, Steals = 2 },
 	{
 		Id = "Cultist", Name = "Hellfire Cultist", Base = "Soldier", Health = 10000, Speed = 14, Bounty = 150000, Cost = 20, UnlockCompute = 2000000, Weight = 4, Scale = 1.25, Steals = 0,
-		ShotDamage = 400, ShotInterval = 1.1, ShotRange = 70,
+		ShotDamage = 250, ShotInterval = 1.3, ShotRange = 70,
 	},
 	{ Id = "Fiend", Name = "Pit Fiend", Base = "Brute", Health = 100000, Speed = 13, Bounty = 3000000, Cost = 50, UnlockCompute = 8000000, Weight = 2, Scale = 2.5, Steals = 4 },
 	{
@@ -764,7 +764,7 @@ export type Wave = {
 Config.Waves = {
 	{
 		Id = "BloodMoon", Name = "BLOOD MOON", Line = "They are stronger tonight, and worth twice as much.",
-		Health = 1.6, Speed = 1.25, Bounty = 2, Tint = Color3.fromRGB(150, 10, 20),
+		Health = 1.3, Speed = 1.15, Bounty = 2, Tint = Color3.fromRGB(150, 10, 20),
 	},
 	{
 		Id = "Blackout", Name = "BLACKOUT", Line = "The lights are out. Your turrets can barely see.",
@@ -780,7 +780,7 @@ Config.Waves = {
 	},
 	{
 		Id = "Titans", Name = "TITAN MARCH", Line = "Only a few of them. You will feel each one arrive.",
-		Health = 5, Speed = 0.8, Bounty = 4, Budget = 0.35, Scale = 1.9,
+		Health = 3, Speed = 0.8, Bounty = 4, Budget = 0.35, Scale = 1.9,
 	},
 	{
 		Id = "Undermined", Name = "UNDERMINED", Line = "None of them are walking in. Watch the floor.",
@@ -794,9 +794,9 @@ Config.Waves = {
 -- The weather is rolled for the whole server: while a special wave is up,
 -- every floor's raids are that wave.
 Config.WaveRules = {
-	Every = 120, -- seconds between rolls
-	Chance = 0.55, -- that a roll brings a special wave
-	MaxDry = 2, -- after this many clear rolls in a row, the next one always brings a wave
+	Every = 180, -- seconds between rolls
+	Chance = 0.25, -- that a roll brings a special wave
+	MaxDry = 99, -- after this many clear rolls in a row, the next one always brings a wave
 	FirstRaid = 3, -- a floor's first raids are always ordinary
 }
 
@@ -812,8 +812,8 @@ Config.Elevator = {
 -- Raids grow with the crew on a layer: every player past the first adds this much
 Config.Coop = {
 	Budget = 0.5, -- more gnomes (x1.5 for two, x2.5 for four)
-	Health = 0.2, -- tougher gnomes (x1.2 for two, x1.6 for four)
-	Bounty = 0.2, -- each gnome pays as much more as it is tougher
+	Health = 0.1, -- tougher gnomes (x1.1 for two, x1.3 for four)
+	Bounty = 0.1, -- each gnome pays as much more as it is tougher
 }
 
 export type CoopScale = { Crew: number, Budget: number, Health: number, Bounty: number }
@@ -860,12 +860,13 @@ Config.Grab = {
 	Slow = 0.45, -- your walk speed with one on your back
 	Jumps = 3, -- jumps to shake one off
 	Stun = 2.5, -- seconds it lies there afterwards
+	MaxShare = 0.08, -- most of your max health one clinger drains per second (12s to shake it off)
 }
 
 Config.Raid = {
-	FirstDelay = 90, -- seconds after you first own a GPU
-	Interval = 70, -- calm time between the end of a raid and the next one
-	WarningTime = 10, -- "raid incoming" countdown
+	FirstDelay = 120, -- seconds after you first own a GPU
+	Interval = 120, -- calm time between the end of a raid and the next one
+	WarningTime = 15, -- "raid incoming" countdown
 	MaxAlive = 40,
 	SpawnRadius = 175, -- deep in the fog
 	EscapeRadius = 200, -- a thief this far out is gone, with your GPU
@@ -873,6 +874,7 @@ Config.Raid = {
 	StealTime = 2.5,
 	ShellSplash = 9,
 	RackHitsToUnplug = 1,
+	MaxHitShare = 0.3, -- no single gnome shot or shell takes more than this share of your max health
 }
 
 -- ── Turrets ──────────────────────────────────────────────────────────────
@@ -1372,7 +1374,7 @@ function Config.GnomeMultiplier(compute: number): number
 	end
 	-- Past the early game compute grows a thousandfold per few tiers; gnomes
 	-- only keep pace with its order of magnitude so guns and turrets stay useful
-	return 5 + 4 * math.log10(compute / 2000)
+	return 5 + 1.5 * math.log10(compute / 2000)
 end
 
 function Config.RackIncome(rack: Rack): number

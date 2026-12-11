@@ -166,13 +166,19 @@ local function ownerRoot(raid: Raid, from: Vector3?): BasePart?
 	return best
 end
 
+-- No single gnome hit takes more than a share of a player's max health, so a
+-- shell can hurt badly but never one-shots someone whose armor is behind
+local function hurtPlayer(humanoid: Humanoid, amount: number)
+	humanoid:TakeDamage(math.min(amount, humanoid.MaxHealth * Config.Raid.MaxHitShare))
+end
+
 local function damageOwner(raid: Raid, at: Vector3, radius: number, amount: number)
 	for _, root in targetRoots(raid) do
 		local dist = (root.Position - at).Magnitude
 		local humanoid = (root.Parent :: Instance):FindFirstChildOfClass("Humanoid")
 		if dist <= radius and humanoid then
 			local falloff = if radius > 0 then 1 - 0.5 * (dist / radius) else 1
-			humanoid:TakeDamage(amount * falloff)
+			hurtPlayer(humanoid, amount * falloff)
 		end
 	end
 end
@@ -1363,7 +1369,7 @@ local function shootOwner(raid: Raid, g: Gnome, root: BasePart)
 	if result and not miss and result.Instance:IsDescendantOf(root.Parent :: Instance) then
 		local humanoid = (root.Parent :: Instance):FindFirstChildOfClass("Humanoid")
 		if humanoid then
-			humanoid:TakeDamage(g.Kind.ShotDamage or 0)
+			hurtPlayer(humanoid, g.Kind.ShotDamage or 0)
 		end
 	end
 end
@@ -1501,7 +1507,7 @@ local function grabThink(raid: Raid, g: Gnome, dt: number)
 			unlatch(raid, g, false)
 			return
 		end
-		humanoid:TakeDamage((g.Kind.Grab or 5) * dt)
+		humanoid:TakeDamage(math.min(g.Kind.Grab or 5, humanoid.MaxHealth * Config.Grab.MaxShare) * dt)
 		return
 	end
 	local root = ownerRoot(raid, g.Root.Position)
