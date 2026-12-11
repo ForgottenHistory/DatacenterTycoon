@@ -4,6 +4,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Format = require(ReplicatedStorage.Shared.Format)
@@ -33,6 +34,9 @@ notifyRemote.Parent = remotes
 local holdRemote = Instance.new("RemoteEvent")
 holdRemote.Name = "Hold"
 holdRemote.Parent = remotes
+local abilityRemote = Instance.new("RemoteEvent") -- a skill ability: its id, and where the player is aiming
+abilityRemote.Name = "Ability"
+abilityRemote.Parent = remotes
 local aimRemote = Instance.new("RemoteEvent") -- a player at a turret's controls: where they point, and the trigger
 aimRemote.Name = "TurretAim"
 aimRemote.Parent = remotes
@@ -50,6 +54,8 @@ type Floor = {
 	Raid: GnomeService.Raid,
 	Defense: TurretService.Defense,
 	Robots: RobotService.Crew,
+	IncomeScale: number, -- crew skill
+	CrunchUntil: number, -- os.clock(): Crunch Time doubles income until then
 	Broker: BrokerService.Broker,
 	Members: { Player },
 	Attrs: { [string]: any }, -- HUD values everyone on the layer sees
@@ -69,6 +75,9 @@ type Seat = {
 	LastShot: number,
 	Riding: boolean,
 	Weapon: string?, -- the gun this player has out, of the ones the layer owns
+	Cooldowns: { [string]: number }, -- ability id -> os.clock() it is ready again
+	OverdriveUntil: number,
+	RallyUntil: number,
 }
 
 -- What an action handler gets: the player, and the layer they are standing on
@@ -150,6 +159,7 @@ local function refresh(floor: Floor)
 	-- Short on power: the GPUs slow down, and so do the turrets
 	TurretService.SetPowerFactor(floor.Defense, if economy.Draw > economy.Supply then economy.Supply / economy.Draw else 1)
 	local income, load, capacity = economy.Income, economy.Load, economy.Capacity
+	income *= floor.IncomeScale * (if os.clock() < floor.CrunchUntil then (Config.GetSkill("Crunch") :: Config.Skill).Value else 1)
 	floor.Income = income
 	setAttr(floor, "MatrixLevel", data.MatrixLevel)
 	setAttr(floor, "MatrixPaid", data.MatrixPaid)
@@ -222,12 +232,30 @@ local function giveWeapon(player: Player, data: DataService.PlayerData)
 	tool.Parent = if equipped and character then character else backpack
 end
 
+-- A player's skills are their own, saved with their own layer wherever they stand
+local function skillValue(player: Player, id: string): number
+	local seat = seats[player]
+	local home = seat and seat.Home
+	if home and table.find(home.Data.Skills, id) then
+		return (Config.GetSkill(id) :: Config.Skill).Value
+	end
+	return 0
+end
+
 local function applyArmor(player: Player, data: DataService.PlayerData)
 	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	if not humanoid or humanoid.Health <= 0 then
 		return
 	end
-	local maxHealth = Config.Armor[data.ArmorTier].MaxHealth
+	local seat = seats[player]
+	local speed = 16 * (1 + skillValue(player, "Speed")) * (if seat and os.clock() < seat.RallyUntil then 1 + (Config.GetSkill("Rally") :: Config.Skill).Value else 1)
+	local floor = seat and seat.Floor
+	if floor and floor.Raid.Slowed[humanoid] then
+		floor.Raid.Slowed[humanoid] = speed -- a gnome is hanging on: this is what they get back
+	else
+		humanoid.WalkSpeed = speed
+	end
+	local maxHealth = math.floor(Config.Armor[data.ArmorTier].MaxHealth * (1 + skillValue(player, "Health")))
 	local missing = humanoid.MaxHealth - humanoid.Health
 	humanoid.MaxHealth = maxHealth
 	humanoid.Health = math.max(maxHealth - missing, 1)
@@ -262,6 +290,83 @@ local function storePart(floor: Floor, partId: string): boolean
 	table.insert(data.Stock, partId)
 	PlotService.RenderStock(floor.Plot, data.Stock)
 	return true
+end
+
+-- ── Skills ───────────────────────────────────────────────────────────────
+
+local function syncSkills(player: Player)
+	local seat = seats[player]
+	local home = seat and seat.Home
+	if not home then
+		return
+	end
+	local data = home.Data
+	local level, into, need = Config.SkillLevel(data.SkillXp)
+	player:SetAttribute("Skills", table.concat(data.Skills, ","))
+	player:SetAttribute("SkillLevel", level)
+	player:SetAttribute("SkillXp", into)
+	player:SetAttribute("SkillNeed", need)
+	player:SetAttribute("SkillPoints", level - #data.Skills)
+	player:SetAttribute("GunRate", 1 + skillValue(player, "GunRate"))
+	player:SetAttribute("GunRange", 1 + skillValue(player, "GunRange"))
+	player:SetAttribute("HoldScale", 1 - skillValue(player, "HoldSpeed"))
+	player:SetAttribute("ManBonus", skillValue(player, "ManDamage"))
+end
+
+-- Crew skills: the best one among the players on the layer counts
+local function crewValue(floor: Floor, id: string): number
+	local best = 0
+	for _, member in floor.Members do
+		best = math.max(best, skillValue(member, id))
+	end
+	return best
+end
+
+-- Works out everything skills change on a layer. Call when someone steps on
+-- or off it, or learns something.
+local function applySkills(floor: Floor)
+	if not floor.Open then
+		return
+	end
+	local buff = floor.Defense.Buff
+	buff.Damage = 1 + crewValue(floor, "TurretDamage")
+	buff.Rate = 1 + crewValue(floor, "TurretRate")
+	buff.Range = 1 + crewValue(floor, "TurretRange")
+	buff.Armor = 1 - crewValue(floor, "TurretArmor")
+	buff.Draw = 1 - crewValue(floor, "TurretDraw")
+	floor.Raid.BountyScale = 1 + crewValue(floor, "Bounty")
+	floor.Raid.ExtraDeaths = crewValue(floor, "ExtraDeath")
+	floor.Robots.Speed = 1 + crewValue(floor, "RobotSpeed")
+	floor.IncomeScale = 1 + crewValue(floor, "Income")
+	for _, member in floor.Members do
+		local seat = seats[member]
+		local hands = seat and seat.Hands
+		if hands then
+			hands.HoldScale = 1 - skillValue(member, "HoldSpeed")
+			hands.ExtraSlots = skillValue(member, "Carry")
+			hands.Discount = 1 - skillValue(member, "Discount")
+		end
+		syncSkills(member)
+		applyArmor(member, floor.Data)
+	end
+	refresh(floor)
+end
+
+-- Every kill on a layer counts for everyone standing on it
+local function grantXp(floor: Floor, amount: number)
+	for _, member in floor.Members do
+		local seat = seats[member]
+		local home = seat and seat.Home
+		if home then
+			local before = Config.SkillLevel(home.Data.SkillXp)
+			home.Data.SkillXp += amount
+			local after = Config.SkillLevel(home.Data.SkillXp)
+			if after > before then
+				notifyRemote:FireClient(member, `Level {after}! You have a skill point to spend. Press K.`, "good")
+			end
+			syncSkills(member)
+		end
+	end
 end
 
 local function openFloor(host: Player, data: DataService.PlayerData, canSave: boolean): Floor
@@ -299,6 +404,8 @@ local function openFloor(host: Player, data: DataService.PlayerData, canSave: bo
 		Raid = nil :: any,
 		Defense = defense,
 		Robots = nil :: any,
+		IncomeScale = 1,
+		CrunchUntil = 0,
 		Broker = nil :: any,
 		Members = {},
 		Attrs = {},
@@ -339,6 +446,9 @@ local function openFloor(host: Player, data: DataService.PlayerData, canSave: bo
 		end,
 		DamageTurret = function(turret, amount)
 			TurretService.Damage(defense, turret, amount)
+		end,
+		Killed = function(boss)
+			grantXp(floor, if boss then Config.SkillRules.BossXp else 1)
 		end,
 		RaidEnded = function()
 			TurretService.RepairAll(defense)
@@ -437,7 +547,7 @@ local function enter(seat: Seat, floor: Floor)
 	})
 	hands.Defense = floor.Defense
 	seat.Hands = hands
-	refresh(floor)
+	applySkills(floor)
 end
 
 -- Step off it: whatever you were carrying stays behind on its pallet
@@ -456,7 +566,7 @@ local function leave(seat: Seat)
 		end
 		if floor.Open then
 			PlotService.RenderStock(floor.Plot, floor.Data.Stock)
-			refresh(floor)
+			applySkills(floor)
 		end
 	end
 end
@@ -724,6 +834,46 @@ function actions.SellTurret(session, id)
 	local refund = TurretService.Sell(session.Defense, t)
 	session.Data.Cash += refund
 	return true, `Sold for {Format.Money(refund)}`
+end
+
+function actions.BuySkill(session, id)
+	local skill = Config.GetSkill(id)
+	local home = session.Seat.Home
+	if not skill or not home then
+		return false, "No such skill"
+	end
+	local owned = home.Data.Skills
+	if table.find(owned, skill.Id) then
+		return false, "You already know that"
+	end
+	if Config.SkillLevel(home.Data.SkillXp) - #owned < 1 then
+		return false, "No skill points. Kill gnomes to earn more."
+	end
+	local inTree = 0
+	for _, other in owned do
+		if (Config.GetSkill(other) :: Config.Skill).Tree == skill.Tree then
+			inTree += 1
+		end
+	end
+	if inTree < skill.Needs then
+		return false, `Learn {skill.Needs - inTree} more above it first`
+	end
+	table.insert(owned, skill.Id)
+	applySkills(session.Floor)
+	return true, `Learned {skill.Name}!`
+end
+
+function actions.ResetSkills(session)
+	local home = session.Seat.Home
+	if not home then
+		return false, "Nothing to reset"
+	end
+	if session.Raid.State == "Active" then
+		return false, "Not in the middle of a raid"
+	end
+	table.clear(home.Data.Skills)
+	applySkills(session.Floor)
+	return true, "Skills reset. Your points are back."
 end
 
 -- Take out another of the layer's guns (F cycles through them)
@@ -1041,6 +1191,9 @@ local function onPlayerAdded(player: Player)
 		LastAction = 0,
 		LastShot = 0,
 		Riding = false,
+		Cooldowns = {},
+		OverdriveUntil = 0,
+		RallyUntil = 0,
 	}
 	seats[player] = seat
 	player:SetAttribute("HomeFloor", home.Plot.Index)
@@ -1139,15 +1292,161 @@ fireRemote.OnServerEvent:Connect(function(player: Player, aim: any, claimed: any
 	if not seat or not floor or seat.Riding then
 		return
 	end
-	local weapon = Config.GetWeapon(seat.Weapon) or Config.Weapons[1]
+	local base = Config.GetWeapon(seat.Weapon) or Config.Weapons[1]
 	local now = os.clock()
-	if now - seat.LastShot < 0.8 / weapon.FireRate then
+	local overdrive = now < seat.OverdriveUntil
+	local rate = base.FireRate * (1 + skillValue(player, "GunRate")) * (if overdrive then (Config.GetSkill("Overdrive") :: Config.Skill).Value else 1)
+	if now - seat.LastShot < 0.8 / rate then
 		return
 	end
 	seat.LastShot = now
-	local from, to = CombatService.Fire({ Player = player, Weapon = weapon, Raid = floor.Raid }, aim, claimed)
+	-- the gun as this player's skills make it
+	local weapon = table.clone(base)
+	weapon.Damage *= 1 + skillValue(player, "GunDamage") + skillValue(player, "GunDamage2")
+	if overdrive then
+		weapon.Damage *= Config.SkillRules.OverdriveDamage
+	end
+	local crit = skillValue(player, "Crit")
+	if crit > 0 and math.random() < crit then
+		weapon.Damage *= Config.SkillRules.CritDamage
+	end
+	weapon.Range *= 1 + skillValue(player, "GunRange")
+	local execute = skillValue(player, "Execute")
+	local from, to = CombatService.Fire({ Player = player, Weapon = weapon, Raid = floor.Raid, Execute = if execute > 0 then execute else nil }, aim, claimed)
 	if from and to then
 		fxRemote:FireAllClients("Tracer", player, from, to, weapon.Color, weapon.Splash)
+	end
+end)
+
+-- Abilities
+local function flatNear(a: Vector3, b: Vector3, radius: number): boolean
+	return ((a - b) * Vector3.new(1, 0, 1)).Magnitude <= radius
+end
+
+abilityRemote.OnServerEvent:Connect(function(player: Player, id: any, point: any)
+	local seat = seats[player]
+	local floor = seat and seat.Floor
+	local skill = Config.GetSkill(id)
+	if not seat or not floor or seat.Riding or not skill or not skill.Ability or skillValue(player, skill.Id) == 0 then
+		return
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not humanoid or humanoid.Health <= 0 or not root then
+		return
+	end
+	local now = os.clock()
+	if now < (seat.Cooldowns[skill.Id] or 0) then
+		return
+	end
+	local here = root.Position
+	local duration, radius = skill.Duration or 0, skill.Radius or 0
+	if skill.Id == "Frag" then
+		if typeof(point) ~= "Vector3" or point.X ~= point.X or point.Y ~= point.Y or point.Z ~= point.Z then
+			return
+		end
+		local offset = point - here
+		if offset.Magnitude > 110 then
+			point = here + offset.Unit * 110
+		end
+		local gun = Config.GetWeapon(seat.Weapon) or Config.Weapons[1]
+		local damage = gun.Damage * (1 + skillValue(player, "GunDamage") + skillValue(player, "GunDamage2")) * skill.Value
+		local raid = floor.Raid
+		fx("Shell", here + Vector3.new(0, 2, 0), point, 0.6, radius)
+		task.delay(0.6, function()
+			if floor.Open then
+				GnomeService.DamageArea(raid, point, radius, damage)
+				fx("Boom", point, radius)
+			end
+		end)
+	elseif skill.Id == "Overdrive" then
+		seat.OverdriveUntil = now + duration
+		player:SetAttribute("OverdriveUntil", Workspace:GetServerTimeNow() + duration)
+	elseif skill.Id == "FieldRepair" then
+		for _, t in floor.Defense.Turrets do
+			if flatNear(t.Position, here, radius) then
+				TurretService.Repair(floor.Defense, t, t.MaxHealth * skill.Value)
+			end
+		end
+	elseif skill.Id == "Overclock" then
+		floor.Defense.OverclockUntil = now + duration
+	elseif skill.Id == "Crunch" then
+		floor.CrunchUntil = now + duration
+		refresh(floor)
+		task.delay(duration + 0.05, refresh, floor)
+	elseif skill.Id == "Lockdown" then
+		floor.Raid.LockedUntil = now + duration
+	elseif skill.Id == "Rally" then
+		for _, member in floor.Members do
+			local other = seats[member]
+			local body = member.Character
+			local otherRoot = body and body:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local otherHumanoid = body and body:FindFirstChildOfClass("Humanoid")
+			if other and otherRoot and otherHumanoid and otherHumanoid.Health > 0 and flatNear(otherRoot.Position, here, radius) then
+				otherHumanoid.Health = otherHumanoid.MaxHealth
+				other.RallyUntil = now + duration
+				applyArmor(member, floor.Data)
+				task.delay(duration + 0.05, function()
+					if seats[member] == other and other.Floor then
+						applyArmor(member, other.Floor.Data)
+					end
+				end)
+			end
+		end
+	elseif skill.Id == "Stasis" then
+		for _, g in floor.Raid.Gnomes do
+			if g.Alive and flatNear(g.Root.Position, here, radius) then
+				GnomeService.Chill(g, skill.Value, duration)
+			end
+		end
+		fx("Blink", here, here + Vector3.new(0, 6, 0))
+	end
+	local cooldown = skill.Cooldown or 10
+	seat.Cooldowns[skill.Id] = now + cooldown
+	player:SetAttribute("Cd_" .. skill.Id, Workspace:GetServerTimeNow() + cooldown)
+	notify(floor, `{player.Name} used {skill.Name}!`, "good")
+end)
+
+-- Warden passives: healing and the cold that follows them around
+task.spawn(function()
+	local cold = Config.GetSkill("ColdAura") :: Config.Skill
+	local medic = Config.GetSkill("Medic") :: Config.Skill
+	while true do
+		task.wait(1)
+		local now = os.clock()
+		for player, seat in seats do
+			local floor = seat.Floor
+			local character = player.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not floor or not floor.Open or not humanoid or humanoid.Health <= 0 or not root then
+				continue
+			end
+			local regen = skillValue(player, "Regen")
+			if regen > 0 then
+				humanoid.Health = math.min(humanoid.Health + humanoid.MaxHealth * regen, humanoid.MaxHealth)
+			end
+			if skillValue(player, "Medic") > 0 then
+				for _, member in floor.Members do
+					local body = member.Character
+					local otherRoot = body and body:FindFirstChild("HumanoidRootPart") :: BasePart?
+					local otherHumanoid = body and body:FindFirstChildOfClass("Humanoid")
+					if member ~= player and otherRoot and otherHumanoid and otherHumanoid.Health > 0 and flatNear(otherRoot.Position, root.Position, medic.Radius or 30) then
+						otherHumanoid.Health = math.min(otherHumanoid.Health + otherHumanoid.MaxHealth * medic.Value, otherHumanoid.MaxHealth)
+					end
+				end
+			end
+			if skillValue(player, "ColdAura") > 0 then
+				local factor = 1 - cold.Value
+				for _, g in floor.Raid.Gnomes do
+					-- never thaw a gnome something colder already has hold of
+					if g.Alive and flatNear(g.Root.Position, root.Position, cold.Radius or 25) and (now >= g.ChillUntil or g.ChillFactor >= factor) then
+						GnomeService.Chill(g, factor, 1.6)
+					end
+				end
+			end
+		end
 	end
 end)
 
@@ -1287,6 +1586,8 @@ if game:GetService("RunService"):IsStudio() then
 			session.Raid.NextAt = os.clock() + 3
 		elseif command == "Broker" then
 			return BrokerService.Arrive(session.Broker)
+		elseif command == "Xp" then
+			grantXp(session.Floor, tonumber(value) or 100)
 		elseif command == "Robots" then
 			for _, robot in Config.Robots do
 				if not table.find(session.Data.Robots, robot.Id) then

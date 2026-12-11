@@ -45,6 +45,7 @@ export type Crew = {
 	Folder: Folder,
 	Bots: { [string]: Bot },
 	Running: boolean,
+	Speed: number, -- crew skill: how much faster than normal they roll and work
 }
 
 local RobotService = {}
@@ -282,7 +283,7 @@ local function go(crew: Crew, bot: Bot, target: Vector3): boolean
 		end
 		face(crew, bot, point)
 		local from, to = world(crew, bot.At), world(crew, point)
-		local seconds = (to - from).Magnitude / R.Speed
+		local seconds = (to - from).Magnitude / (R.Speed * crew.Speed)
 		TweenService:Create(bot.Root, TweenInfo.new(seconds, Enum.EasingStyle.Linear), { CFrame = CFrame.lookAt(from, to).Rotation + to }):Play()
 		task.wait(seconds)
 		bot.At = point
@@ -292,7 +293,7 @@ end
 
 local function work(crew: Crew, bot: Bot, seconds: number): boolean
 	bot.Sparks.Enabled = true
-	task.wait(seconds)
+	task.wait(seconds / crew.Speed)
 	if bot.Model.Parent then
 		bot.Sparks.Enabled = false
 	end
@@ -400,7 +401,7 @@ local function repairJob(crew: Crew, bot: Bot): boolean
 		end
 		say(bot, `Repairing {t.Type.Name}`)
 		bot.Sparks.Enabled = true
-		TurretService.Repair(crew.Ctx.Defense, t, t.MaxHealth * R.RepairShare * 0.5)
+		TurretService.Repair(crew.Ctx.Defense, t, t.MaxHealth * R.RepairShare * 0.5 * crew.Speed)
 		task.wait(0.5)
 	end
 	if bot.Model.Parent then
@@ -788,7 +789,7 @@ function RobotService.New(ctx: Ctx): Crew
 	local folder = Instance.new("Folder")
 	folder.Name = "Robots"
 	folder.Parent = ctx.Plot.Model
-	local crew: Crew = { Ctx = ctx, Folder = folder, Bots = {}, Running = true }
+	local crew: Crew = { Ctx = ctx, Folder = folder, Bots = {}, Running = true, Speed = 1 }
 	for _, id in ctx.Data.Robots do
 		RobotService.Add(crew, id)
 	end

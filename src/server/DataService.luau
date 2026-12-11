@@ -14,6 +14,8 @@ export type PlayerData = {
 	Weapons: { string }, -- guns owned (Config.Weapons ids); the pistol is always one of them
 	Weapon: string, -- the one in hand
 	Robots: { string }, -- robots owned (Config.Robots ids)
+	Skills: { string }, -- this player's own skills (Config.Skills ids), in the order learned
+	SkillXp: number,
 	ArmorTier: number,
 	Turrets: { Config.TurretRecord },
 	Stock: { string }, -- part ids waiting on the delivery pallet (carried parts are saved here too)
@@ -49,6 +51,8 @@ local function defaultData(): PlayerData
 		Weapons = { Config.Weapons[1].Id },
 		Weapon = Config.Weapons[1].Id,
 		Robots = {},
+		Skills = {},
+		SkillXp = 0,
 		ArmorTier = 1,
 		Turrets = {},
 		Stock = {},
@@ -127,6 +131,8 @@ local function reconcile(raw: any): PlayerData
 		Weapons = { Config.Weapons[1].Id },
 		Weapon = Config.Weapons[1].Id,
 		Robots = {},
+		Skills = {},
+		SkillXp = math.max(math.floor(tonumber(raw.SkillXp) or 0), 0),
 		ArmorTier = math.clamp(math.floor(tonumber(raw.ArmorTier) or 1), 1, #Config.Armor),
 		Turrets = {},
 		Stock = {},
@@ -161,6 +167,14 @@ local function reconcile(raw: any): PlayerData
 		data.Weapon = raw.Weapon
 	elseif oldTier >= 1 then
 		data.Weapon = Config.Weapons[oldTier].Id
+	end
+	if type(raw.Skills) == "table" then
+		local level = Config.SkillLevel(data.SkillXp)
+		for _, id in raw.Skills do
+			if Config.GetSkill(id) and not table.find(data.Skills, id) and #data.Skills < level then
+				table.insert(data.Skills, id)
+			end
+		end
 	end
 	if type(raw.Robots) == "table" then
 		for _, id in raw.Robots do

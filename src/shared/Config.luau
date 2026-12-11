@@ -1084,6 +1084,110 @@ function Config.GetRobot(id: any): Robot?
 	return robotsById[id]
 end
 
+-- ── Skills ───────────────────────────────────────────────────────────────
+-- Every player has their own skills, on whichever layer they stand. Killing
+-- gnomes fills a bar (everyone on the layer gets every kill); each level is one
+-- point. A tree is eight skills, bought top to bottom: six passives and two
+-- abilities. The level cap pays for two whole trees out of four, so a crew of
+-- four can cover everything between them. Skills marked Crew help the whole
+-- layer, and two players with the same one get nothing extra for it.
+export type SkillTree = { Id: string, Name: string, Color: Color3, Blurb: string }
+Config.SkillTrees = {
+	{ Id = "Gun", Name = "Gunslinger", Color = Color3.fromRGB(255, 95, 80), Blurb = "Your gun, and what it does to gnomes." },
+	{ Id = "Eng", Name = "Engineer", Color = Color3.fromRGB(255, 190, 60), Blurb = "Turrets that hit harder and last longer." },
+	{ Id = "Ops", Name = "Operator", Color = Color3.fromRGB(90, 220, 140), Blurb = "The racks, the money, the robots." },
+	{ Id = "War", Name = "Warden", Color = Color3.fromRGB(110, 180, 255), Blurb = "Staying alive, and keeping the crew up." },
+} :: { SkillTree }
+
+export type Skill = {
+	Id: string,
+	Tree: string,
+	Name: string,
+	Row: number, -- 1-5, top to bottom
+	Needs: number, -- skills you must already own in this tree
+	Value: number, -- the number in its text
+	Text: string,
+	Crew: boolean?, -- helps the whole layer; the best one among the crew counts
+	Ability: boolean?, -- used with a key instead of always on
+	Cooldown: number?,
+	Duration: number?,
+	Radius: number?,
+}
+Config.Skills = {
+	-- Gunslinger
+	{ Id = "GunDamage", Tree = "Gun", Name = "Steady Hands", Row = 1, Needs = 0, Value = 0.2, Text = "+20% gun damage." },
+	{ Id = "GunRate", Tree = "Gun", Name = "Fast Hands", Row = 1, Needs = 0, Value = 0.15, Text = "Your gun fires 15% faster." },
+	{ Id = "Frag", Tree = "Gun", Name = "Frag Grenade", Row = 2, Needs = 2, Value = 12, Ability = true, Cooldown = 20, Radius = 14, Text = "Throw a grenade where you aim: 12 shots' worth of your gun's damage to every gnome in the blast." },
+	{ Id = "GunRange", Tree = "Gun", Name = "Long Barrel", Row = 3, Needs = 3, Value = 0.25, Text = "+25% gun range." },
+	{ Id = "Crit", Tree = "Gun", Name = "Hollow Points", Row = 3, Needs = 3, Value = 0.15, Text = "15% of your shots hit for triple damage." },
+	{ Id = "Execute", Tree = "Gun", Name = "Executioner", Row = 4, Needs = 5, Value = 0.5, Text = "+50% gun damage to gnomes below half health." },
+	{ Id = "GunDamage2", Tree = "Gun", Name = "Heavy Rounds", Row = 4, Needs = 5, Value = 0.25, Text = "Another +25% gun damage." },
+	{ Id = "Overdrive", Tree = "Gun", Name = "Overdrive", Row = 5, Needs = 7, Value = 2, Ability = true, Cooldown = 60, Duration = 8, Text = "For 8 seconds your gun fires twice as fast and hits 50% harder." },
+	-- Engineer
+	{ Id = "TurretArmor", Tree = "Eng", Name = "Hardened Plating", Row = 1, Needs = 0, Value = 0.25, Crew = true, Text = "Turrets take 25% less damage." },
+	{ Id = "TurretDamage", Tree = "Eng", Name = "Tuned Servos", Row = 1, Needs = 0, Value = 0.15, Crew = true, Text = "Turrets deal 15% more damage." },
+	{ Id = "FieldRepair", Tree = "Eng", Name = "Field Repair", Row = 2, Needs = 2, Value = 0.6, Ability = true, Cooldown = 45, Radius = 40, Text = "Every turret within 40 studs of you gets 60% of its health back, dead ones included." },
+	{ Id = "TurretDraw", Tree = "Eng", Name = "Efficient Wiring", Row = 3, Needs = 3, Value = 0.25, Crew = true, Text = "Turrets draw 25% less power." },
+	{ Id = "ManDamage", Tree = "Eng", Name = "Gunner's Seat", Row = 3, Needs = 3, Value = 0.4, Text = "A turret you fire by hand deals another 40% damage." },
+	{ Id = "TurretRange", Tree = "Eng", Name = "Long Sights", Row = 4, Needs = 5, Value = 0.15, Crew = true, Text = "+15% turret range." },
+	{ Id = "TurretRate", Tree = "Eng", Name = "Rapid Loaders", Row = 4, Needs = 5, Value = 0.15, Crew = true, Text = "Turrets fire 15% faster." },
+	{ Id = "Overclock", Tree = "Eng", Name = "Overclock", Row = 5, Needs = 7, Value = 2, Ability = true, Cooldown = 90, Duration = 10, Text = "For 10 seconds every turret on the layer fires twice as fast." },
+	-- Operator
+	{ Id = "HoldSpeed", Tree = "Ops", Name = "Quick Hands", Row = 1, Needs = 0, Value = 0.3, Text = "Assembling, pushing, pulling and swapping take 30% less time." },
+	{ Id = "Carry", Tree = "Ops", Name = "Pack Mule", Row = 1, Needs = 0, Value = 2, Text = "Carry 2 more parts." },
+	{ Id = "Crunch", Tree = "Ops", Name = "Crunch Time", Row = 2, Needs = 2, Value = 2, Ability = true, Cooldown = 120, Duration = 20, Text = "For 20 seconds the layer earns double." },
+	{ Id = "Income", Tree = "Ops", Name = "Fine Tuning", Row = 3, Needs = 3, Value = 0.08, Crew = true, Text = "+8% income." },
+	{ Id = "Discount", Tree = "Ops", Name = "Haggler", Row = 3, Needs = 3, Value = 0.08, Text = "Everything you order costs 8% less." },
+	{ Id = "Bounty", Tree = "Ops", Name = "Salvage", Row = 4, Needs = 5, Value = 0.2, Crew = true, Text = "+20% cash from dead gnomes." },
+	{ Id = "RobotSpeed", Tree = "Ops", Name = "Firmware", Row = 4, Needs = 5, Value = 0.5, Crew = true, Text = "Robots move and work 50% faster." },
+	{ Id = "Lockdown", Tree = "Ops", Name = "Lockdown", Row = 5, Needs = 7, Value = 1, Ability = true, Cooldown = 90, Duration = 12, Text = "For 12 seconds the racks are sealed: no gnome can pull a GPU." },
+	-- Warden
+	{ Id = "Health", Tree = "War", Name = "Thick Skin", Row = 1, Needs = 0, Value = 0.4, Text = "+40% health." },
+	{ Id = "Speed", Tree = "War", Name = "Light Feet", Row = 1, Needs = 0, Value = 0.15, Text = "Walk 15% faster." },
+	{ Id = "Rally", Tree = "War", Name = "Rally", Row = 2, Needs = 2, Value = 0.3, Ability = true, Cooldown = 45, Duration = 8, Radius = 40, Text = "Everyone within 40 studs is healed to full and runs 30% faster for 8 seconds." },
+	{ Id = "Regen", Tree = "War", Name = "Second Wind", Row = 3, Needs = 3, Value = 0.03, Text = "Heal 3% of your health every second." },
+	{ Id = "ColdAura", Tree = "War", Name = "Cold Presence", Row = 3, Needs = 3, Value = 0.2, Radius = 25, Text = "Gnomes within 25 studs of you walk 20% slower." },
+	{ Id = "ExtraDeath", Tree = "War", Name = "Last Stand", Row = 4, Needs = 5, Value = 1, Crew = true, Text = "The crew can go down one more time before a raid is lost." },
+	{ Id = "Medic", Tree = "War", Name = "Field Medic", Row = 4, Needs = 5, Value = 0.02, Radius = 30, Text = "Crew within 30 studs of you heal 2% of their health every second." },
+	{ Id = "Stasis", Tree = "War", Name = "Stasis Field", Row = 5, Needs = 7, Value = 0.05, Ability = true, Cooldown = 75, Duration = 5, Radius = 35, Text = "Gnomes within 35 studs of you all but stop for 5 seconds. Bosses only slow by half." },
+} :: { Skill }
+Config.SkillRules = {
+	MaxLevel = 16, -- two whole trees
+	XpBase = 20, -- kills for the first level
+	XpStep = 10, -- more for each level after
+	BossXp = 25, -- a boss counts as this many kills
+	AbilityKeys = { "R", "T", "Y", "H" }, -- in the order you learned them
+	CritDamage = 3,
+	OverdriveDamage = 1.5,
+}
+
+local skillsById: { [string]: Skill } = {}
+for _, skill in Config.Skills do
+	skillsById[skill.Id] = skill
+end
+
+function Config.GetSkill(id: any): Skill?
+	if type(id) ~= "string" then
+		return nil
+	end
+	return skillsById[id]
+end
+
+-- xp -> level, xp into the next level, xp that level needs (0 at the cap)
+function Config.SkillLevel(xp: number): (number, number, number)
+	local rules = Config.SkillRules
+	local level = 0
+	while level < rules.MaxLevel do
+		local need = rules.XpBase + rules.XpStep * level
+		if xp < need then
+			return level, xp, need
+		end
+		xp -= need
+		level += 1
+	end
+	return level, 0, 0
+end
+
 -- Turrets ship in crates too: order one, carry it out, set it down.
 for i, t in Config.TurretTypes do
 	local part: Part = { Id = t.Id, Name = t.Name, Kind = "Turret", Cost = t.Cost, Color = t.Color, Spec = t.Hint, Level = t.Level or (i - 1) }

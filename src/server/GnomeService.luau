@@ -41,6 +41,7 @@ export type Hooks = {
 	RacksChanged: (slot: string) -> (),
 	StorePart: (partId: string) -> boolean, -- put a recovered part on the delivery pallet
 	AddCash: (amount: number) -> (),
+	Killed: (boss: boolean) -> (), -- a gnome died (not escaped): skill experience for the crew
 	Notify: (message: string, kind: string, only: Player?) -> (), -- everyone on the layer, or just one of them
 	Fx: (kind: string, ...any) -> (),
 	-- Defenses the gnomes shoot back at: anything with Position and Disabled
@@ -102,6 +103,9 @@ export type Raid = {
 	Boss: Gnome?,
 	Deaths: number, -- player deaths this raid
 	Routed: boolean, -- the players lost this raid: everything is leaving
+	BountyScale: number, -- skills: cash multiplier on dead gnomes
+	ExtraDeaths: number, -- skills: more deaths allowed before a rout
+	LockedUntil: number, -- skills: no GPU can be pulled before this os.clock()
 	Slowed: { [Humanoid]: number }, -- walk speeds of grabbed players, from before they were grabbed
 }
 
@@ -1195,7 +1199,8 @@ local function kill(raid: Raid, g: Gnome)
 		Config.GnomeBase(g.Kind) == "Tank" or g.Kind.Boss == true,
 		if g.Kind.Boss then "Boss" elseif DEMONS[g.Kind.Id] then "Demon" else nil
 	)
-	raid.Hooks.AddCash(g.Bounty)
+	raid.Hooks.AddCash(math.floor(g.Bounty * raid.BountyScale))
+	raid.Hooks.Killed(g.Kind.Boss == true)
 	if g.Kind.Boss then
 		raid.Hooks.Fx("Boom", g.Root.Position, 10 * g.Kind.Scale)
 		raid.Hooks.Notify(`{g.Kind.Name} HAS FALLEN!  +{Format.Money(g.Bounty)}`, "good")
@@ -1281,6 +1286,11 @@ local function thiefThink(raid: Raid, g: Gnome, dt: number)
 	stop(g)
 	face(g, rackPosition(raid, slot))
 	g.Model:SetAttribute("Action", "Steal")
+	if os.clock() < raid.LockedUntil then
+		g.StealTimer = 0
+		g.Label.Text = "LOCKED OUT"
+		return
+	end
 	g.StealTimer += dt
 	g.Label.Text = "STEALING!"
 	if g.StealTimer < R.StealTime then
@@ -1985,6 +1995,9 @@ function GnomeService.Start(hooks: Hooks): Raid
 		Boss = nil,
 		Deaths = 0,
 		Routed = false,
+		BountyScale = 1,
+		ExtraDeaths = 0,
+		LockedUntil = 0,
 		Slowed = {},
 	}
 	hooks.Set("Wave", "")
@@ -2020,7 +2033,7 @@ function GnomeService.PlayerDied(raid: Raid): boolean
 	end
 	raid.Deaths += 1
 	local crew = math.max(#raid.Hooks.Targets(), 1)
-	local limit = Config.Rout.Deaths + (crew - 1) * Config.Rout.PerExtra
+	local limit = Config.Rout.Deaths + (crew - 1) * Config.Rout.PerExtra + raid.ExtraDeaths
 	if raid.Deaths < limit then
 		local left = limit - raid.Deaths
 		raid.Hooks.Notify(`Down {raid.Deaths}/{limit}. {left} more and the gnomes take the floor.`, "bad")

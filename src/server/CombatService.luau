@@ -107,6 +107,7 @@ export type ShotContext = {
 	Player: Player,
 	Weapon: Config.Weapon,
 	Raid: GnomeService.Raid,
+	Execute: number?, -- skill: extra damage share against gnomes below half health
 }
 
 local function muzzleOf(character: Model): Vector3?
@@ -117,6 +118,11 @@ local function muzzleOf(character: Model): Vector3?
 end
 
 -- Returns the muzzle and impact points for the tracer, or nil if the shot was refused.
+-- Executioner: extra damage to a gnome already below half health
+local function finisher(ctx: ShotContext, g: GnomeService.Gnome): number
+	return if ctx.Execute and g.Health < g.MaxHealth * 0.5 then 1 + ctx.Execute else 1
+end
+
 function CombatService.Fire(ctx: ShotContext, aim: any, claimed: any): (Vector3?, Vector3?)
 	local character = ctx.Player.Character
 	if not character or typeof(aim) ~= "Vector3" then
@@ -160,7 +166,7 @@ function CombatService.Fire(ctx: ShotContext, aim: any, claimed: any): (Vector3?
 			end
 		end
 		for _, g in hit do
-			GnomeService.Damage(raid, g, weapon.Damage)
+			GnomeService.Damage(raid, g, weapon.Damage * finisher(ctx, g))
 		end
 		return origin, origin + dir * weapon.Range
 	end
@@ -181,7 +187,7 @@ function CombatService.Fire(ctx: ShotContext, aim: any, claimed: any): (Vector3?
 				if weapon.Splash > 0 then
 					GnomeService.DamageArea(raid, aim, weapon.Splash, weapon.Damage)
 				else
-					GnomeService.Damage(raid, claimedGnome, weapon.Damage)
+					GnomeService.Damage(raid, claimedGnome, weapon.Damage * finisher(ctx, claimedGnome))
 				end
 				return origin, aim
 			end
@@ -201,7 +207,7 @@ function CombatService.Fire(ctx: ShotContext, aim: any, claimed: any): (Vector3?
 	elseif result then
 		local g = GnomeService.Find(raid, result.Instance)
 		if g then
-			GnomeService.Damage(raid, g, weapon.Damage)
+			GnomeService.Damage(raid, g, weapon.Damage * finisher(ctx, g))
 		end
 	end
 	return origin, hitPos

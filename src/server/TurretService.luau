@@ -54,6 +54,9 @@ export type Defense = {
 	Running: boolean,
 	PowerFactor: number, -- 1 with enough power; below that every turret fires slower
 	Operators: { [Player]: Turret }, -- who is at the controls of what
+	-- Crew skills (Main keeps these up to date)
+	Buff: { Damage: number, Rate: number, Range: number, Armor: number, Draw: number },
+	OverclockUntil: number, -- os.clock(): every turret fires double until then
 }
 
 local TurretService = {}
@@ -455,10 +458,10 @@ end
 local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: number, shots: { any })
 	local tt = t.Type
 	local level = t.Record.Level
-	local damage = tt.Damage * D.LevelDamage[level]
-	local range = tt.Range * D.LevelRange[level]
+	local damage = tt.Damage * D.LevelDamage[level] * def.Buff.Damage
+	local range = tt.Range * D.LevelRange[level] * def.Buff.Range
 	local wave = raid.Wave
-	local rate = math.max(def.PowerFactor, 0.05)
+	local rate = math.max(def.PowerFactor, 0.05) * def.Buff.Rate * (if now < def.OverclockUntil then 2 else 1)
 	if wave then
 		range *= wave.TurretRange or 1
 		rate *= wave.TurretRate or 1
@@ -469,7 +472,7 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 		-- Hand-aimed: it points where the operator points and only fires on their trigger
 		range *= D.ManRange
 		rate *= D.ManRate
-		damage *= D.ManDamage
+		damage *= D.ManDamage + ((t.Operator :: Player):GetAttribute("ManBonus") :: number? or 0)
 		local point = t.AimPoint
 		if not point then
 			setFlaming(t, false)
@@ -675,6 +678,8 @@ function TurretService.New(owner: Player, origin: CFrame, parent: Instance, reco
 		Running = true,
 		PowerFactor = 1,
 		Operators = {},
+		Buff = { Damage = 1, Rate = 1, Range = 1, Armor = 1, Draw = 1 },
+		OverclockUntil = 0,
 	}
 	for _, record in records do
 		spawnTurret(def, record)
@@ -767,7 +772,7 @@ function TurretService.Draw(def: Defense): number
 			watts += tt.Watts
 		end
 	end
-	return watts
+	return watts * def.Buff.Draw
 end
 
 function TurretService.SetPowerFactor(def: Defense, factor: number)
@@ -814,7 +819,7 @@ function TurretService.Damage(def: Defense, t: Turret, amount: number)
 	if t.Disabled or def.Turrets[t.Id] ~= t then
 		return
 	end
-	t.Health -= amount
+	t.Health -= amount * def.Buff.Armor
 	if t.Health <= 0 then
 		t.Health = 0
 		t.Disabled = true

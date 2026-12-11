@@ -40,6 +40,10 @@ export type Hands = {
 	Token: number,
 	Running: boolean,
 	Defense: TurretService.Defense?, -- set once the session's turrets exist
+	-- This player's skills (Main keeps these up to date)
+	HoldScale: number, -- time multiplier on holds
+	ExtraSlots: number,
+	Discount: number, -- price multiplier on orders
 }
 
 -- Cable endpoints on turrets are addressed "T<turret id>"
@@ -122,7 +126,7 @@ local function spend(h: Hands, cost: number): (boolean, string?)
 end
 
 local function slots(h: Hands): number
-	return Config.Packs[h.Data.PackTier].Slots
+	return Config.Packs[h.Data.PackTier].Slots + h.ExtraSlots
 end
 
 local function palletSlots(h: Hands): number
@@ -369,7 +373,7 @@ function BuildService.Order(h: Hands, partId: any): (boolean, string?)
 		end
 	end
 	local cost = if part.Kind == "Rack" then BuildService.RackCost(h) elseif part.Kind == "Wheel" then BuildService.WheelCost(h) else part.Cost
-	local ok, err = spend(h, cost)
+	local ok, err = spend(h, math.floor(cost * h.Discount))
 	if not ok then
 		return false, err
 	end
@@ -1032,6 +1036,9 @@ runHold = function(h: Hands, action: string, slot: string, bayId: string)
 		h.Hooks.HoldDone(key, false, why, false)
 		return
 	end
+	if action ~= "Feed" then
+		duration *= h.HoldScale
+	end
 	h.Token += 1
 	local hold: Hold = { Action = action, Slot = slot, Bay = bayId, Key = key, Token = h.Token }
 	h.Hold = hold
@@ -1125,6 +1132,9 @@ function BuildService.New(owner: Player, plot: PlotService.Plot, data: DataServi
 		Token = 0,
 		Running = true,
 		Defense = nil,
+		HoldScale = 1,
+		ExtraSlots = 0,
+		Discount = 1,
 	}
 	allHands[h] = true
 	PlotService.RenderStock(plot, data.Stock)

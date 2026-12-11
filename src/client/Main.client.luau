@@ -902,7 +902,7 @@ RunService.RenderStepped:Connect(function()
 		else
 			-- The pointer is free to wander: a hold lasts as long as the button is down
 			local now = os.clock()
-			holdFill.Size = UDim2.fromScale(math.clamp((now - h.Start) / (h.Act.Duration or 1), 0, 1), 1)
+			holdFill.Size = UDim2.fromScale(math.clamp((now - h.Start) / ((h.Act.Duration or 1) * (if h.Act.Action == "Feed" then 1 else (player:GetAttribute("HoldScale") :: number?) or 1)), 0, 1), 1)
 		end
 	end
 
@@ -987,7 +987,10 @@ local function shoot(ray: Ray)
 	if now < nextShot then
 		return
 	end
-	nextShot = now + 1 / weapon.FireRate
+	-- skills: a faster trigger finger, a longer reach, and Overdrive while it lasts
+	local overdrive = ((player:GetAttribute("OverdriveUntil") :: number?) or 0) > Workspace:GetServerTimeNow()
+	nextShot = now + 1 / (weapon.FireRate * ((player:GetAttribute("GunRate") :: number?) or 1) * (if overdrive then 2 else 1))
+	local range = weapon.Range * ((player:GetAttribute("GunRange") :: number?) or 1)
 
 	local ignore: { Instance } = { character, Fx.Folder() }
 	local grid = Workspace:FindFirstChild("TileGrid")
@@ -997,9 +1000,9 @@ local function shoot(ray: Ray)
 	shotParams.FilterDescendantsInstances = ignore
 	local result = Workspace:Raycast(ray.Origin, ray.Direction * 1000, shotParams)
 	local from = muzzle.WorldPosition
-	local aim = if result then result.Position else ray.Origin + ray.Direction * weapon.Range
-	if (aim - from).Magnitude > weapon.Range then
-		aim = from + (aim - from).Unit * weapon.Range
+	local aim = if result then result.Position else ray.Origin + ray.Direction * range
+	if (aim - from).Magnitude > range then
+		aim = from + (aim - from).Unit * range
 	end
 
 	local gnome: Instance? = nil
@@ -1019,7 +1022,7 @@ local function shoot(ray: Ray)
 		for i = -3, 3 do
 			local angle = math.rad(weapon.Cone * i / 3) + (math.random() - 0.5) * 0.04
 			local dir = CFrame.Angles(0, angle, 0):VectorToWorldSpace(flatDir)
-			Fx.Tracer(from, from + dir * weapon.Range * (0.8 + math.random() * 0.2), weapon.Color, 0.1)
+			Fx.Tracer(from, from + dir * range * (0.8 + math.random() * 0.2), weapon.Color, 0.1)
 		end
 	else
 		Fx.Tracer(from, aim, weapon.Color, if weapon.Splash > 0 then 0.35 else 0.12)

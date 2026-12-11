@@ -37,6 +37,15 @@ than doing it by hand (`Config.Robots`, `Config.RobotRules`, `server/RobotServic
   assembles them. With no kits to build it fits PSU, switch and GPU crates into empty bays, and
   patches each GPU to the rack's switch. Running the power and network cables is still yours.
 
+**Skills** belong to the player, not the layer, and go with them onto a friend's layer. Every gnome
+killed on a layer counts for everyone standing on it; each level is one point, up to level 16. There
+are four trees of eight skills (six passives, two abilities), learned top to bottom, so the cap pays
+for two whole trees and a crew of four can cover all of them: **Gunslinger** (your gun), **Engineer**
+(turrets), **Operator** (racks, money, robots) and **Warden** (survival and the crew). Skills marked
+Crew help the whole layer and don't stack between players. K opens the trees, abilities are on R, T,
+Y and H, and resetting is free outside a raid. Everything is in `Config.Skills` and
+`Config.SkillRules`; the screen is `client/Skills.client.luau`.
+
 The desk computer also runs **Upgrades** (armor, carrying capacity, pallet size, turret permit,
 network core) and the
 **Turret Depot**: turrets ship as crates too, and are set down by carrying one out and clicking the floor.
