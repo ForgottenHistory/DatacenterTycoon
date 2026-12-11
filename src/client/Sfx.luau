@@ -42,6 +42,15 @@ local SOUNDS: { [string]: Def } = {
 	Singularity = { Id = 124943941810828, Volume = 0.8, Gap = 0.1 },
 	Chrono = { Id = 81441135290190, Volume = 0.5, Gap = 0.05 },
 	Eraser = { Id = 123861090873841, Volume = 0.85, Gap = 0.1 },
+	-- the side arms
+	Shotgun = { Id = 82778586645812, Volume = 0.7, Gap = 0.08 },
+	Grenade = { Id = 118374655250952, Volume = 0.7, Gap = 0.08 },
+	Marksman = { Id = 105622795701456, Volume = 0.7, Gap = 0.1 },
+	Flak = { Id = 76066976875308, Volume = 0.7, Gap = 0.08 },
+	Rocket = { Id = 101268516464841, Volume = 0.7, Gap = 0.08 },
+	Arc = { Id = 113154541328617, Volume = 0.5, Gap = 0.05 },
+	Gauss = { Id = 111994396906345, Volume = 0.75, Gap = 0.1 },
+	Nova = { Id = 88715924152689, Volume = 0.7, Gap = 0.08 },
 	-- later turrets
 	Beam = { Id = 74740275845755, Volume = 0.6, Gap = 0.3 },
 	Thunder = { Id = 119408806232883, Volume = 0.8, Gap = 0.1 },
