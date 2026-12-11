@@ -140,7 +140,10 @@ remote.OnClientEvent:Connect(function(kind: string, shots: any)
 		end
 		local real = model:GetAttribute("TurretType")
 		local voice = VOICE[real]
-		if turretKind == "Thumper" then
+		if turretKind == "Cryo" then
+			Fx.Ring(points[1], points[2].X, tint, 0.7)
+			Fx.Ring(points[1], points[2].X * 0.5, Color3.new(1, 1, 1), 0.5)
+		elseif turretKind == "Thumper" then
 			Fx.Ring(points[1], points[2].X, tint, 0.45)
 			Fx.Ring(points[1], points[2].X * 0.6, Color3.fromRGB(90, 86, 80), 0.6)
 			Sfx.PlayAt("Thump", points[1], if real == "Quake" then 0.7 else 1)

@@ -191,6 +191,7 @@ Config.Build = {
 	AssembleStepTime = 1.0, -- seconds of holding per step
 	PushTime = { Gpu = 1.1, Switch = 1.3, Psu = 1.6 },
 	PullTime = 1.0,
+	SwapTime = 1.6, -- swapping the part in hand for the one in a bay, cables left alone
 	ReplugTime = 0.8,
 	PowerPerStud = 0.5, -- cable is sold by the stud: far racks cost more to wire
 	NetPerStud = 0.5,
@@ -555,17 +556,17 @@ export type Weapon = {
 }
 
 Config.Weapons = {
-	{ Tier = 1, Name = "Pistol", Cost = 0, Damage = 25, FireRate = 3, Range = 220, Splash = 0, Color = Color3.fromRGB(230, 230, 230), Level = 0 },
-	{ Tier = 2, Name = "SMG", Cost = 600, Damage = 20, FireRate = 9, Range = 200, Splash = 0, Color = Color3.fromRGB(255, 200, 60), Level = 1 },
-	{ Tier = 3, Name = "Battle Rifle", Cost = 6000, Damage = 75, FireRate = 5, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 120, 40), Level = 2 },
-	{ Tier = 4, Name = "Minigun", Cost = 50000, Damage = 60, FireRate = 18, Range = 220, Splash = 0, Color = Color3.fromRGB(255, 60, 60), Level = 3 },
-	{ Tier = 5, Name = "Plasma Cannon", Cost = 400000, Damage = 450, FireRate = 3, Range = 260, Splash = 10, Color = Color3.fromRGB(80, 255, 255), Level = 4 },
+	{ Tier = 1, Name = "Pistol", Cost = 0, Damage = 30, FireRate = 3, Range = 220, Splash = 0, Color = Color3.fromRGB(230, 230, 230), Level = 0 },
+	{ Tier = 2, Name = "SMG", Cost = 600, Damage = 28, FireRate = 9, Range = 200, Splash = 0, Color = Color3.fromRGB(255, 200, 60), Level = 1 },
+	{ Tier = 3, Name = "Battle Rifle", Cost = 6000, Damage = 110, FireRate = 5, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 120, 40), Level = 2 },
+	{ Tier = 4, Name = "Minigun", Cost = 50000, Damage = 100, FireRate = 18, Range = 220, Splash = 0, Color = Color3.fromRGB(255, 60, 60), Level = 3 },
+	{ Tier = 5, Name = "Plasma Cannon", Cost = 400000, Damage = 900, FireRate = 3, Range = 260, Splash = 10, Color = Color3.fromRGB(80, 255, 255), Level = 4 },
 	-- Each tier from here is roughly five times the last, like the gnomes it has to stop
-	{ Tier = 6, Name = "Railgun", Cost = 5000000, Damage = 3000, FireRate = 2, Range = 320, Splash = 0, Color = Color3.fromRGB(120, 160, 255), Level = 5 },
-	{ Tier = 7, Name = "Antimatter Repeater", Cost = 60000000, Damage = 2500, FireRate = 12, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 90, 220), Level = 6 },
-	{ Tier = 8, Name = "Singularity Launcher", Cost = 800000000, Damage = 60000, FireRate = 2.5, Range = 280, Splash = 14, Color = Color3.fromRGB(170, 90, 255), Level = 7 },
-	{ Tier = 9, Name = "Chrono Lance", Cost = 12000000000, Damage = 100000, FireRate = 8, Range = 320, Splash = 0, Color = Color3.fromRGB(130, 220, 255), Level = 8 },
-	{ Tier = 10, Name = "Reality Eraser", Cost = 200000000000, Damage = 1200000, FireRate = 4, Range = 320, Splash = 16, Color = Color3.fromRGB(255, 255, 255), Level = 9 },
+	{ Tier = 6, Name = "Railgun", Cost = 5000000, Damage = 9000, FireRate = 2, Range = 320, Splash = 0, Color = Color3.fromRGB(120, 160, 255), Level = 5 },
+	{ Tier = 7, Name = "Antimatter Repeater", Cost = 60000000, Damage = 9000, FireRate = 12, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 90, 220), Level = 6 },
+	{ Tier = 8, Name = "Singularity Launcher", Cost = 800000000, Damage = 250000, FireRate = 2.5, Range = 280, Splash = 14, Color = Color3.fromRGB(170, 90, 255), Level = 7 },
+	{ Tier = 9, Name = "Chrono Lance", Cost = 12000000000, Damage = 450000, FireRate = 8, Range = 320, Splash = 0, Color = Color3.fromRGB(130, 220, 255), Level = 8 },
+	{ Tier = 10, Name = "Reality Eraser", Cost = 200000000000, Damage = 6000000, FireRate = 4, Range = 320, Splash = 16, Color = Color3.fromRGB(255, 255, 255), Level = 9 },
 } :: { Weapon }
 
 Config.Armor = {
@@ -866,6 +867,8 @@ export type TurretType = {
 	Body: Color3?, -- plating colour for the later models
 	Level: number?, -- Matrix level needed (defaults to its place in the first ten)
 	NoBurrow: boolean?, -- thumper: gnomes can't tunnel up inside its range
+	Taunt: boolean?, -- decoy: gnome guns go for it before anything else in reach
+	Slow: number?, -- cryo: walk speed multiplier for every gnome in range
 }
 
 Config.TurretTypes = {
@@ -945,6 +948,32 @@ Config.TurretTypes = {
 		Damage = 120000000, FireRate = 0.2, Range = 500, Footprint = 6, Watts = 400000, Color = Color3.fromRGB(255, 255, 255), Body = Color3.fromRGB(215, 215, 225), Splash = 14, PrefersArmor = true,
 		Hint = "For bosses. There is no smaller setting.",
 	},
+	-- Things that don't shoot: decoys soak up gnome fire, cryo slows the column down
+	{
+		Id = "Decoy", Name = "Decoy Rack", Key = "", Cost = 1500, Health = 6000, Level = 1,
+		Damage = 0, FireRate = 1, Range = 0, Footprint = 4, Watts = 20, Color = Color3.fromRGB(80, 210, 120), Taunt = true,
+		Hint = "A fake server full of blinking lights. Gnome guns shoot it instead of you and your turrets.",
+	},
+	{
+		Id = "Cryo", Name = "Cryo Emitter", Base = "Tesla", Key = "", Cost = 30000, Health = 800, Level = 3,
+		Damage = 30, FireRate = 1, Range = 38, Footprint = 4, Watts = 400, Color = Color3.fromRGB(150, 225, 255), Body = Color3.fromRGB(70, 100, 130), Slow = 0.55,
+		Hint = "Pulses cold. Every gnome in its ring walks at about half speed.",
+	},
+	{
+		Id = "Bulwark", Name = "Hardlight Bulwark", Base = "Decoy", Key = "", Cost = 2000000, Health = 120000, Level = 5,
+		Damage = 0, FireRate = 1, Range = 0, Footprint = 4, Watts = 3000, Color = Color3.fromRGB(120, 160, 255), Body = Color3.fromRGB(50, 60, 95), Taunt = true,
+		Hint = "A decoy behind a wall of hard light. Takes a tank column's worth of shells.",
+	},
+	{
+		Id = "Zero", Name = "Absolute Zero", Base = "Tesla", Key = "", Cost = 400000000, Health = 20000, Level = 7,
+		Damage = 40000, FireRate = 1, Range = 55, Footprint = 4, Watts = 50000, Color = Color3.fromRGB(215, 245, 255), Body = Color3.fromRGB(40, 60, 90), Slow = 0.35,
+		Hint = "The air around it stops. Gnomes in its ring crawl.",
+	},
+	{
+		Id = "Aegis", Name = "Aegis Monolith", Base = "Decoy", Key = "", Cost = 5000000000, Health = 2500000, Level = 8,
+		Damage = 0, FireRate = 1, Range = 0, Footprint = 4, Watts = 60000, Color = Color3.fromRGB(255, 255, 255), Body = Color3.fromRGB(200, 205, 215), Taunt = true,
+		Hint = "Everything with a gun aims at it. It does not seem to mind.",
+	},
 } :: { TurretType }
 
 function Config.TurretBase(t: TurretType): string
@@ -1008,6 +1037,10 @@ Config.Defense = {
 	UpgradeCost = { 1, 2 }, -- × base cost, for level 2 and level 3
 	SellRefund = 0.5,
 	Grid = 2,
+	-- Stand right next to a turret and you operate it: it fires faster and sees further
+	ManReach = 7,
+	ManRate = 1.4,
+	ManRange = 1.15,
 	Margin = 60, -- how far outside the rack grid you can build
 }
 

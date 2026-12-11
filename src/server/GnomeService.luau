@@ -81,6 +81,8 @@ export type Gnome = {
 	Summoned: boolean, -- called up by a boss
 	NextSummon: number,
 	NextBlink: number,
+	ChillUntil: number, -- slowed by a cryo turret until then
+	ChillFactor: number,
 }
 
 export type Raid = {
@@ -1309,6 +1311,9 @@ local function nearestTurret(raid: Raid, from: Vector3, range: number): (any?, n
 	for _, t in raid.Hooks.GetTurrets() do
 		if not t.Disabled then
 			local d = (t.Position - from).Magnitude
+			if d <= range and t.Type.Taunt and t.Record.Cable == 2 then
+				d *= 0.2 -- a lit decoy looks closer than everything else
+			end
 			if d < bestDist then
 				best, bestDist = t, d
 			end
@@ -1560,6 +1565,12 @@ local function runGnome(raid: Raid, g: Gnome)
 			escape(raid, g)
 			break
 		end
+		local speed = g.Kind.Speed
+			* (if g.Fleeing and #g.Carrying > 0 then 0.85 else 1)
+			* (if now < g.ChillUntil then g.ChillFactor else 1)
+		if math.abs(g.Humanoid.WalkSpeed - speed) > 0.01 then
+			g.Humanoid.WalkSpeed = speed
+		end
 		local wave = raid.Wave
 		if not g.Fleeing and now - g.Born > R.Lifetime * (if wave and not g.Kind.Boss then wave.Lifetime or 1 else 1) then
 			startFlee(raid, g)
@@ -1615,6 +1626,8 @@ local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compu
 		MaxHealth = kind.Health * mult * coop.Health,
 		Bounty = math.floor(kind.Bounty * mult * coop.Bounty),
 		Alive = true,
+		ChillUntil = 0,
+		ChillFactor = 1,
 		Fleeing = false,
 		FleeGoal = nil,
 		Born = os.clock(),
@@ -2079,6 +2092,18 @@ function GnomeService.Damage(raid: Raid, g: Gnome, amount: number)
 	end
 	if g.Health <= 0 then
 		kill(raid, g)
+	end
+end
+
+-- Cold: the gnome walks at `factor` of its speed for a while (bosses shrug half of it off)
+function GnomeService.Chill(g: Gnome, factor: number, seconds: number)
+	if g.Kind.Boss then
+		factor = 1 - (1 - factor) * 0.5
+	end
+	g.ChillFactor = factor
+	g.ChillUntil = os.clock() + seconds
+	if g.Model:GetAttribute("Chilled") ~= true then
+		g.Model:SetAttribute("Chilled", true)
 	end
 end
 

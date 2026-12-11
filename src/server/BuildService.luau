@@ -910,6 +910,16 @@ local function holdCheck(h: Hands, action: string, slot: string, bayId: string):
 			return nil, "Your hands are full"
 		end
 		return B.PullTime, nil
+	elseif action == "Swap" then
+		local index = findCarried(h, bay.Kind)
+		if not state.Seated then
+			return nil, "Push that part in first"
+		elseif not index then
+			return nil, `Carry a {KIND_NAMES[bay.Kind]} here to swap it in`
+		elseif h.Carry[index] == state.Id then
+			return nil, "That is the same part"
+		end
+		return B.SwapTime, nil
 	end
 	return nil, "Bad request"
 end
@@ -960,6 +970,14 @@ local function holdFinish(h: Hands, hold: Hold): (boolean, string?)
 	if action == "Push" then
 		state.Seated = true
 		return false, `{part.Name} seated`
+	elseif action == "Swap" then
+		-- The new part goes straight onto the old one's cables; the old one comes out into your hands
+		local index = findCarried(h, part.Kind) :: number
+		local incoming = Config.GetPart(h.Carry[index]) :: Config.Part
+		h.Carry[index] = part.Id
+		state.Id = incoming.Id
+		PlotService.RenderCarry(h.Owner.Character, h.Carry)
+		return false, `Swapped in the {incoming.Name}. The {part.Name} is in your hands.`
 	end
 	-- Pull: the part comes out into your hands; its cables are left hanging
 	rack.Bays[hold.Bay] = nil
@@ -1025,7 +1043,7 @@ function BuildService.StartHold(h: Hands, action: any, slot: any, bayId: any)
 	if type(action) ~= "string" or type(slot) ~= "string" or type(bayId) ~= "string" then
 		return
 	end
-	if action ~= "Assemble" and action ~= "Push" and action ~= "Pull" and action ~= "Replug" and action ~= "AssembleWheel" and action ~= "Feed" then
+	if action ~= "Assemble" and action ~= "Push" and action ~= "Pull" and action ~= "Swap" and action ~= "Replug" and action ~= "AssembleWheel" and action ~= "Feed" then
 		return
 	end
 	BuildService.StopHold(h)

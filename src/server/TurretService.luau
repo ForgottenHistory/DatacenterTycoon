@@ -36,6 +36,7 @@ export type Turret = {
 	Light: BasePart,
 	Flaming: boolean,
 	LastAim: Vector3?,
+	Manned: boolean, -- a player is standing at it
 }
 
 export type Defense = {
@@ -182,6 +183,20 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 		cylinder(head, 1.7, 0.16, tilt * CFrame.new(0, 0, -1) * ALONG_Z, GUNMETAL, Enum.Material.Metal)
 		part(head, Vector3.one * 0.55, tilt * CFrame.new(0, 0, -1.9), t.Color, Enum.Material.Neon, Enum.PartType.Ball)
 		part(head, Vector3.new(0.7, 0.9, 0.9), hp * CFrame.new(0, 0, 0.3), GUNMETAL, Enum.Material.Metal)
+	elseif kind == "Decoy" then
+		-- An empty rack shell with far too many lights on it, and a beacon on top
+		pivotY = 3.6
+		part(model, Vector3.new(2.6, 6.2, 2), base * CFrame.new(0, 3.7, 0), GUNMETAL, Enum.Material.Metal)
+		part(model, Vector3.new(2.9, 0.25, 2.3), base * CFrame.new(0, 6.9, 0), DARK, Enum.Material.Metal)
+		for i = 1, 5 do
+			for _, z in { -1.03, 1.03 } do
+				local strip = part(model, Vector3.new(2.2, 0.28, 0.08), base * CFrame.new(0, 1.3 + (i - 1) * 1.15, z), t.Color, Enum.Material.Neon)
+				strip.CanCollide = false
+			end
+		end
+		local hp = base * CFrame.new(0, pivotY, 0)
+		cylinder(head, 0.5, 0.25, hp * CFrame.new(0, 3.65, 0) * VERTICAL, DARK, Enum.Material.Metal)
+		part(head, Vector3.one * 0.8, hp * CFrame.new(0, 4.1, 0), t.Color, Enum.Material.Neon, Enum.PartType.Ball)
 	else -- AntiTank
 		pivotY = 1.7
 		for _, x in { -2, 2 } do
@@ -220,10 +235,12 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 	end
 	if t.Base then
 		-- Later models: recoloured plating, a bigger head, and a ring of light under it
-		local halo = cylinder(head, 0.12, fp * 0.62, base * CFrame.new(0, pivotY - 0.35, 0) * VERTICAL, t.Color, Enum.Material.Neon)
-		halo.Transparency = 0.25
-		local crown = cylinder(head, 0.08, fp * 0.4, base * CFrame.new(0, pivotY + (if kind == "Tesla" then 1.3 else 1.6), 0) * VERTICAL, t.Color, Enum.Material.Neon)
-		crown.Transparency = 0.25
+		if kind ~= "Decoy" then -- a decoy's body is in the way of the rings
+			local halo = cylinder(head, 0.12, fp * 0.62, base * CFrame.new(0, pivotY - 0.35, 0) * VERTICAL, t.Color, Enum.Material.Neon)
+			halo.Transparency = 0.25
+			local crown = cylinder(head, 0.08, fp * 0.4, base * CFrame.new(0, pivotY + (if kind == "Tesla" then 1.3 else 1.6), 0) * VERTICAL, t.Color, Enum.Material.Neon)
+			crown.Transparency = 0.25
+		end
 		local glow = Instance.new("PointLight")
 		glow.Color = t.Color
 		glow.Range = 12
@@ -281,7 +298,7 @@ local function updateStatus(t: Turret)
 	local on = powered(t)
 	t.Bar.Size = UDim2.fromScale(math.clamp(t.Health / t.MaxHealth, 0, 1), 1)
 	t.Bar.BackgroundColor3 = if t.Disabled then Color3.fromRGB(255, 70, 70) else Color3.fromRGB(80, 230, 120)
-	t.Label.Text = if t.Disabled then "OFFLINE" elseif not on then "NO POWER" else `Lv {t.Record.Level}`
+	t.Label.Text = if t.Disabled then "OFFLINE" elseif not on then "NO POWER" elseif t.Manned then `Lv {t.Record.Level} MANNED` else `Lv {t.Record.Level}`
 	t.Label.TextColor3 = if t.Disabled then Color3.fromRGB(255, 90, 90) elseif not on then Color3.fromRGB(255, 170, 40) else Color3.new(1, 1, 1)
 	t.Light.Color = if t.Disabled then Color3.fromRGB(255, 50, 50) elseif not on then Color3.fromRGB(45, 45, 50) else Color3.fromRGB(60, 255, 110)
 	-- The client droops and stops animating a turret that is offline for either reason
@@ -378,6 +395,7 @@ local function spawnTurret(def: Defense, record: Config.TurretRecord): Turret?
 		Light = light,
 		Flaming = false,
 		LastAim = nil,
+		Manned = false,
 	}
 	updateStatus(t)
 	model.Parent = def.Folder
@@ -434,6 +452,10 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 		range *= wave.TurretRange or 1
 		rate *= wave.TurretRate or 1
 	end
+	if t.Manned then
+		range *= D.ManRange
+		rate *= D.ManRate
+	end
 
 	local target = pickTarget(raid, t, range)
 	if not target then
@@ -448,7 +470,17 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 	t.NextShot = now + 1 / (tt.FireRate * rate)
 
 	local kind = Config.TurretBase(tt)
-	if kind == "Thumper" then
+	if tt.Slow then
+		-- One pulse of cold: everything in the ring is slowed until the next one
+		local floor = Vector3.new(t.Position.X, GROUND_Y, t.Position.Z)
+		for _, g in raid.Gnomes do
+			if g.Alive and (flat(g.Root.Position) - flat(t.Position)).Magnitude <= range then
+				GnomeService.Chill(g, tt.Slow, 1.5 / (tt.FireRate * rate))
+			end
+		end
+		GnomeService.DamageArea(raid, floor, range, damage)
+		table.insert(shots, { t.Model, "Cryo", { floor, Vector3.new(range, 0, 0) } })
+	elseif kind == "Thumper" then
 		-- One slam: everything standing inside the ring takes it
 		local floor = Vector3.new(t.Position.X, GROUND_Y, t.Position.Z)
 		GnomeService.DamageArea(raid, floor, range, damage)
@@ -517,7 +549,37 @@ local function run(def: Defense)
 		end
 		local now = os.clock()
 		local shots = {}
+		-- Each player operates the nearest working gun they are standing at
+		local manned: { [Turret]: boolean } = {}
+		for _, member in raid.Hooks.Targets() do
+			local character = member.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			if root and humanoid and humanoid.Health > 0 then
+				local best: Turret? = nil
+				local bestDist = D.ManReach
+				for _, t in def.Turrets do
+					if not t.Disabled and powered(t) and t.Type.Damage > 0 then
+						local d = (flat(root.Position) - flat(t.Position)).Magnitude
+						if d <= bestDist then
+							best, bestDist = t, d
+						end
+					end
+				end
+				if best then
+					manned[best] = true
+				end
+			end
+		end
 		for _, t in def.Turrets do
+			local isManned = manned[t] == true
+			if t.Manned ~= isManned then
+				t.Manned = isManned
+				updateStatus(t)
+			end
+			if t.Type.Damage <= 0 then
+				continue -- decoys just stand there and take it
+			end
 			if t.Disabled or not powered(t) or raid.Count <= 0 then
 				setFlaming(t, false)
 			else

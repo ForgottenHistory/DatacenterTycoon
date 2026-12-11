@@ -700,6 +700,10 @@ local function resolve(inst: Instance): Act
 		end
 		if removing then
 			return { Key = `Pull|{slot}|{bayId}`, Text = `Hold to pull out the {part.Name}`, Mode = "hold", Action = "Pull", A = slot, B = bayId, Duration = Config.Build.PullTime }
+		end
+		local have = carriedOfKind(bay.Kind)
+		if have and have.Id ~= part.Id and inst:GetAttribute("Seated") == true then
+			return { Key = `Swap|{slot}|{bayId}`, Text = `Hold to swap in the {have.Name}  (the {part.Name} comes out, cables stay)`, Mode = "hold", Action = "Swap", A = slot, B = bayId, Duration = Config.Build.SwapTime }
 		elseif inst:GetAttribute("Seated") ~= true then
 			return { Key = `Push|{slot}|{bayId}`, Text = `Hold to push in the {part.Name}`, Mode = "hold", Action = "Push", A = slot, B = bayId, Duration = Config.Build.PushTime[bay.Kind] }
 		end
