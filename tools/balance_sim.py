@@ -61,7 +61,11 @@ GUNS = entries("Weapons")
 TURRETS = entries("TurretTypes")
 for i, t in enumerate(TURRETS):
     t.setdefault("Level", i)
-GNOMES = [g for g in entries("GnomeKinds") if not g.get("Boss")]
+GNOMES = [g for g in entries("GnomeKinds") if not g.get("Boss") and not g.get("Flies")]
+FLYERS = [g for g in entries("GnomeKinds") if not g.get("Boss") and g.get("Flies")]
+AIR_SHARE = field("Air", "Share")
+AIR_KINDS = int(field("Air", "Kinds"))
+AIR_MAX = field("Air", "MaxAlive")
 BOSSES = [g for g in entries("GnomeKinds") if g.get("Boss")]
 ARMOR = [a["MaxHealth"] for a in entries("Armor")]
 CORES = entries("CoreTiers")
@@ -80,7 +84,7 @@ GRAB_SHARE = D["GrabShare"]
 COOP_HEALTH *= D["CoopHealth"]
 for _g in GUNS:
     _g["Damage"] *= D["GunDamage"]
-for _g in GNOMES:
+for _g in GNOMES + FLYERS:
     if "ShotDamage" in _g:
         _g["ShotDamage"] *= D["EnemyDamage"]
     if "Grab" in _g:
@@ -116,13 +120,31 @@ def kinds_at(c):
     return sorted([g for g in GNOMES if c >= g["UnlockCompute"]], key=lambda g: g["UnlockCompute"])[-RAID_KINDS:]
 
 
-def raid(c, budget_mult):
-    kinds = kinds_at(c)
+def flyers_at(c):
+    return sorted([g for g in FLYERS if c >= g["UnlockCompute"]], key=lambda g: g["UnlockCompute"])[-AIR_KINDS:]
+
+
+def wing(kinds, points, cap):
+    """How many of these kinds the points buy, and their health (a kind too dear is never drawn)."""
+    kinds = [g for g in kinds if g["Cost"] <= points]
+    if not kinds:
+        return 0, 0
     w = sum(g["Weight"] for g in kinds)
     avg_cost = sum(g["Cost"] * g["Weight"] for g in kinds) / w
     avg_hp = sum(g["Health"] * g["Weight"] for g in kinds) / w
-    n = min(math.floor(budget(c) * budget_mult) / avg_cost, math.floor(MAX_ALIVE * min(max(budget_mult, 1), 1.75)))
+    n = min(points / avg_cost, cap)
     return n, n * avg_hp
+
+
+def raid(c, budget_mult):
+    """The ground column plus the air wing that Config.Air.Share of the budget pays for."""
+    total = math.floor(budget(c) * budget_mult)
+    cap = math.floor(MAX_ALIVE * min(max(budget_mult, 1), 1.75))
+    air = flyers_at(c)
+    air_points = math.floor(total * AIR_SHARE) if air else 0
+    an, ahp = wing(air, air_points, AIR_MAX)
+    gn, ghp = wing(kinds_at(c), total - air_points, cap - an)
+    return gn + an, ghp + ahp
 
 
 def best_gun(level, income):
@@ -189,11 +211,15 @@ def part2(points):
         hp = ARMOR[level]
         behind = ARMOR[max(level - 2, 0)]
         print(f"Level {level}, compute {short(c)}: {gun['Name']} {short(dps)} DPS, armor {hp:.0f} HP ({behind:.0f} two tiers behind), gnomes x{m:.1f}")
-        for g in kinds_at(c):
+        for g in kinds_at(c) + flyers_at(c):
             ghp = g["Health"] * m
             shot = g.get("ShotDamage", 0)
             if g.get("Grab"):
                 hurt = min(g["Grab"], hp * GRAB_SHARE)
+            elif g.get("Brain") in ("Strafe", "Bomber"):
+                # one run every ~7 seconds: about a second of guns or fire, or one bomb
+                per_run = 1 / max(g.get("ShotInterval", 1), 0.2) if g["Brain"] == "Strafe" else 1
+                hurt = min(shot, hp * MAX_HIT) * per_run * 0.7 / 7
             else:
                 hurt = min(shot, hp * MAX_HIT) / g.get("ShotInterval", 1) * 0.7
             you = f"{hp / hurt:6.1f}s" if hurt else "     -"

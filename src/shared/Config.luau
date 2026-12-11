@@ -652,8 +652,14 @@ export type GnomeKind = {
 	Sparkle: boolean?,
 	Blink: number?, -- glitch wave: studs it skips forward every few seconds
 	Boss: boolean?, -- never in the rank and file: one leads every few raids
-	Summons: string?, -- boss: kind it keeps calling up through the floor
+	Summons: string?, -- boss: kind it keeps calling up through the floor (or launches, if it flies)
 	Line: string?, -- boss: what it says on arrival
+	Flies: number?, -- airborne: studs above the floor it cruises at. Its Base is then one of
+	-- "Copter", "Balloon", "Plane", "Airship", "Carrier" or "Dragon", and its Brain "Soldier" (hovers and
+	-- shoots), "Tank" (hovers and shells), "Strafe" (gun runs), "Bomber" (flies over and drops) or a thief
+	Drops: string?, -- airships: the kind it parachutes in once it is over the racks
+	DropCount: number?,
+	Breath: number?, -- dragons: half-angle in degrees of the fire it breathes on a pass, instead of bullets
 }
 
 Config.GnomeKinds = {
@@ -712,6 +718,51 @@ Config.GnomeKinds = {
 		ShotDamage = 2500, ShotInterval = 3, ShotRange = 95,
 	},
 	{ Id = "Archdemon", Name = "Gnome Archdemon", Base = "Brute", Health = 5500000, Speed = 11, Bounty = 800000000, Cost = 200, UnlockCompute = 400000000, Weight = 0.6, Scale = 3.6, Steals = 6 },
+	-- They take to the air. Flyers come as a raid's air wing (see Config.Air): flamers and
+	-- thumpers can't reach them, and what you shoot down falls on whatever is underneath.
+	{
+		Id = "Gyro", Name = "Gnome Gyrocopter", Base = "Copter", Brain = "Soldier", Flies = 11, Health = 100, Speed = 18, Bounty = 25, Cost = 4, UnlockCompute = 300, Weight = 4, Scale = 1, Steals = 0,
+		ShotDamage = 4, ShotInterval = 0.9, ShotRange = 50,
+	},
+	{ Id = "Balloon", Name = "Balloon Thief", Base = "Balloon", Flies = 14, Health = 260, Speed = 9, Bounty = 50, Cost = 5, UnlockCompute = 900, Weight = 3, Scale = 1, Steals = 1 },
+	{
+		Id = "Biplane", Name = "Gnome Biplane", Base = "Plane", Brain = "Strafe", Flies = 16, Health = 300, Speed = 38, Bounty = 110, Cost = 7, UnlockCompute = 1800, Weight = 3, Scale = 1, Steals = 0,
+		ShotDamage = 7, ShotInterval = 0.2, ShotRange = 60,
+	},
+	{
+		Id = "Bomber", Name = "Gnome Bomber", Base = "Plane", Brain = "Bomber", Flies = 18, Health = 1800, Speed = 28, Bounty = 900, Cost = 18, UnlockCompute = 7000, Weight = 2, Scale = 1.6, Steals = 0,
+		ShotDamage = 90, ShotInterval = 1.2, Splash = 9,
+	},
+	{
+		Id = "Zeppelin", Name = "War Zeppelin", Base = "Airship", Brain = "Tank", Flies = 18, Health = 10000, Speed = 6, Bounty = 30000, Cost = 60, UnlockCompute = 30000, Weight = 1, Scale = 1, Steals = 0,
+		ShotDamage = 160, ShotInterval = 3, ShotRange = 80, Splash = 9, Drops = "Commando", DropCount = 3,
+	},
+	{
+		Id = "Gunship", Name = "Gnome Gunship", Base = "Copter", Brain = "Soldier", Flies = 13, Health = 7000, Speed = 16, Bounty = 45000, Cost = 35, UnlockCompute = 60000, Weight = 2.5, Scale = 1.8, Steals = 0,
+		ShotDamage = 50, ShotInterval = 0.3, ShotRange = 75,
+	},
+	{
+		Id = "Jet", Name = "Gnome Jet", Base = "Plane", Brain = "Strafe", Flies = 19, Health = 14000, Speed = 62, Bounty = 150000, Cost = 40, UnlockCompute = 180000, Weight = 2.5, Scale = 1.25, Steals = 0,
+		ShotDamage = 110, ShotInterval = 0.12, ShotRange = 80,
+	},
+	{
+		Id = "Dreadnought", Name = "Sky Dreadnought", Base = "Airship", Brain = "Tank", Flies = 18, Health = 110000, Speed = 5, Bounty = 1200000, Cost = 90, UnlockCompute = 400000, Weight = 0.7, Scale = 1.3, Steals = 0,
+		ShotDamage = 800, ShotInterval = 2.4, ShotRange = 110, Splash = 12, Drops = "Suit", DropCount = 3,
+	},
+	-- ...and what comes up from below has wings of its own
+	{
+		Id = "Drake", Name = "Cinder Drake", Base = "Dragon", Brain = "Strafe", Flies = 14, Health = 9000, Speed = 46, Bounty = 130000, Cost = 20, UnlockCompute = 1500000, Weight = 4, Scale = 1, Steals = 0,
+		ShotDamage = 400, ShotInterval = 0.25, ShotRange = 42, Breath = 24,
+	},
+	{ Id = "Lantern", Name = "Soul Lantern", Base = "Balloon", Flies = 14, Health = 30000, Speed = 13, Bounty = 500000, Cost = 25, UnlockCompute = 4000000, Weight = 3, Scale = 1.15, Steals = 3 },
+	{
+		Id = "Wyrm", Name = "Magma Wyrm", Base = "Dragon", Brain = "Bomber", Flies = 17, Health = 320000, Speed = 30, Bounty = 12000000, Cost = 70, UnlockCompute = 20000000, Weight = 1.5, Scale = 1.9, Steals = 0,
+		ShotDamage = 3000, ShotInterval = 1, Splash = 11,
+	},
+	{
+		Id = "Ark", Name = "Abyssal Ark", Base = "Airship", Brain = "Tank", Flies = 18, Health = 3000000, Speed = 6, Bounty = 350000000, Cost = 110, UnlockCompute = 150000000, Weight = 0.6, Scale = 1.4, Steals = 0,
+		ShotDamage = 6000, ShotInterval = 2.2, ShotRange = 110, Splash = 13, Drops = "Fiend", DropCount = 2,
+	},
 	-- Bosses. One leads every few raids; the strongest your compute has earned.
 	{
 		Id = "Grimbold", Name = "Grimbold the Rack-Reaper", Boss = true, Base = "Brute", Health = 6000, Speed = 9, Bounty = 2500, Cost = 0, UnlockCompute = 150, Weight = 0, Scale = 3, Steals = 4,
@@ -733,6 +784,19 @@ Config.GnomeKinds = {
 		Id = "Zargothrax", Name = "Zargothrax the Unpatched, Gnome King Below", Boss = true, Base = "Brute", Burrow = true, Health = 35000000, Speed = 11, Bounty = 30000000000, Cost = 0, UnlockCompute = 600000000, Weight = 0, Scale = 6, Steals = 10,
 		Summons = "Archdemon", Line = "THE FLOOR WAS NEVER YOURS.",
 	},
+	-- Bosses that never land: an ace, a flying carrier and the last server dragon
+	{
+		Id = "Baron", Name = "The Crimson Baron", Boss = true, Base = "Plane", Brain = "Strafe", Flies = 17, Health = 14000, Speed = 44, Bounty = 80000, Cost = 0, UnlockCompute = 3000, Weight = 0, Scale = 1.9, Steals = 0,
+		ShotDamage = 14, ShotInterval = 0.12, ShotRange = 75, Summons = "Gyro", Line = "TALLY-HO! YOUR CEILING IS MY SKY.",
+	},
+	{
+		Id = "Carrier", Name = "The Unscheduled Downtime, Flagship of Admiral Bolgrim", Boss = true, Base = "Carrier", Brain = "Tank", Flies = 17, Health = 700000, Speed = 4, Bounty = 70000000, Cost = 0, UnlockCompute = 1000000, Weight = 0, Scale = 1, Steals = 0,
+		ShotDamage = 1100, ShotInterval = 1.4, ShotRange = 130, Splash = 12, Summons = "Jet", Drops = "Mech", DropCount = 2, Line = "ALL WINGS, LAUNCH. LEAVE THEM THE CABLES.",
+	},
+	{
+		Id = "Ignarax", Name = "Ignarax the Thermal Throttler, Last Server Dragon", Boss = true, Base = "Dragon", Brain = "Strafe", Flies = 17, Health = 10000000, Speed = 34, Bounty = 4000000000, Cost = 0, UnlockCompute = 80000000, Weight = 0, Scale = 3.4, Steals = 0,
+		ShotDamage = 1200, ShotInterval = 0.25, ShotRange = 70, Breath = 26, Summons = "Drake", Line = "I HAVE SLEPT UNDER WARMER RACKS THAN THESE.",
+	},
 } :: { GnomeKind }
 
 function Config.GnomeBase(kind: GnomeKind): string
@@ -748,6 +812,15 @@ function Config.GnomeBrain(kind: GnomeKind): string
 	return Config.GnomeBase(kind)
 end
 Config.RaidKinds = 6 -- a raid is drawn from the newest few kinds you've attracted
+-- The air wing: once anything that flies has noticed you, part of every raid's
+-- budget is spent on flyers instead of the column on the ground
+Config.Air = {
+	Share = 0.3, -- of the raid budget
+	Kinds = 3, -- drawn from the newest few flyers
+	MaxAlive = 12,
+	DropBounty = 0.25, -- paratroopers pay this much of their usual bounty
+	Clip = 3, -- on the ground: anything with a body radius past this walks through racks and furniture
+}
 Config.Boss = {
 	Every = 4, -- a boss leads every Nth raid
 	SummonEvery = 9, -- seconds between calling up reinforcements
@@ -768,6 +841,7 @@ export type Wave = {
 	Scale: number?,
 	Lifetime: number?, -- how long before they give up and leave
 	AllBurrow: boolean?,
+	AirShare: number?, -- how much of the raid flies (instead of Config.Air.Share)
 	Blink: number?,
 	TurretRate: number?, -- your turrets' fire rate
 	TurretRange: number?,
@@ -803,6 +877,10 @@ Config.Waves = {
 	{
 		Id = "Glitch", Name = "MATRIX GLITCH", Line = "Th3y ar3 n0t wh3r3 th3y w3r3.",
 		Blink = 11, Health = 0.8, Bounty = 2, Tint = Color3.fromRGB(60, 255, 130), TintMaterial = Enum.Material.ForceField,
+	},
+	{
+		Id = "AirRaid", Name = "AIR RAID", Line = "Nothing is walking in tonight. Look up.",
+		AirShare = 1, Budget = 1.2, Bounty = 1.5,
 	},
 } :: { Wave }
 -- The weather is rolled for the whole server: while a special wave is up,
@@ -953,6 +1031,7 @@ export type TurretType = {
 	NoBurrow: boolean?, -- thumper: gnomes can't tunnel up inside its range
 	Taunt: boolean?, -- decoy: gnome guns go for it before anything else in reach
 	Slow: number?, -- cryo: walk speed multiplier for every gnome in range
+	AntiAir: number?, -- flak: goes for flyers first and hits them this many times harder
 }
 
 Config.TurretTypes = {
@@ -1031,6 +1110,22 @@ Config.TurretTypes = {
 		Id = "Judgement", Name = "Judgement Array", Base = "Orbital", Key = "", Cost = 90000000000, Health = 120000, Level = 9,
 		Damage = 120000000, FireRate = 0.2, Range = 500, Footprint = 6, Watts = 400000, Color = Color3.fromRGB(255, 255, 255), Body = Color3.fromRGB(215, 215, 225), Splash = 14, PrefersArmor = true,
 		Hint = "For bosses. There is no smaller setting.",
+	},
+	-- Answers to the air wing: they shoot at whatever flies first, and hit it three times as hard
+	{
+		Id = "Flak", Name = "Flak Tower", Base = "Sentry", Key = "", Cost = 12000, Health = 700, Level = 2,
+		Damage = 20, FireRate = 6, Range = 85, Footprint = 4, Watts = 350, Color = Color3.fromRGB(255, 220, 120), Body = Color3.fromRGB(70, 80, 60), AntiAir = 3,
+		Hint = "Fills the air with shrapnel. Shoots flyers first, for triple damage.",
+	},
+	{
+		Id = "Sam", Name = "Skyhammer Battery", Base = "AntiTank", Key = "", Cost = 4000000, Health = 6000, Level = 5,
+		Damage = 9000, FireRate = 0.8, Range = 140, Footprint = 6, Watts = 6000, Color = Color3.fromRGB(255, 120, 90), Body = Color3.fromRGB(225, 228, 235), Splash = 7, AntiAir = 3,
+		Hint = "Missiles for zeppelins and anything else that thinks it is out of reach.",
+	},
+	{
+		Id = "Starfall", Name = "Starfall Lance", Base = "Sentry", Key = "", Cost = 9000000000, Health = 60000, Level = 8,
+		Damage = 250000, FireRate = 4, Range = 170, Footprint = 4, Watts = 120000, Color = Color3.fromRGB(190, 255, 250), Body = Color3.fromRGB(40, 50, 70), AntiAir = 3,
+		Hint = "Nothing has flown over one twice. Dragons included.",
 	},
 	-- Things that don't shoot: decoys soak up gnome fire, cryo slows the column down
 	{
@@ -1411,6 +1506,12 @@ function Config.ThreatLevel(compute: number): number
 		return 0
 	end
 	return level + math.floor(math.log(math.max(compute, 1), 4))
+end
+
+-- Flamers and thumpers work at floor level: they can't touch anything that flies
+function Config.TurretReachesAir(t: TurretType): boolean
+	local base = Config.TurretBase(t)
+	return base ~= "Flamer" and base ~= "Thumper"
 end
 
 function Config.RaidBudget(compute: number): number

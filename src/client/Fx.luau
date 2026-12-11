@@ -96,6 +96,39 @@ function Fx.Shell(from: Vector3, to: Vector3, flight: number, splash: number)
 	end)
 end
 
+-- Dropped from the air: the same red ring, and a bomb that falls faster the lower it gets
+function Fx.Bomb(from: Vector3, to: Vector3, flight: number, splash: number)
+	local marker = effectPart(Vector3.new(0.15, splash * 2, splash * 2), CFrame.new(to.X, 1.08, to.Z) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(255, 40, 40), Enum.PartType.Cylinder)
+	marker.Transparency = 0.55
+	TweenService:Create(marker, TweenInfo.new(flight / 4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.2 }):Play()
+	local bomb = effectPart(Vector3.new(0.9, 0.9, 2), CFrame.new(from), Color3.fromRGB(35, 35, 38))
+	bomb.Material = Enum.Material.Metal
+	local fins = effectPart(Vector3.new(1.3, 0.12, 0.6), CFrame.new(from), Color3.fromRGB(255, 60, 40))
+	local start = os.clock()
+	task.spawn(function()
+		local last = from
+		while true do
+			local t = math.min((os.clock() - start) / flight, 1)
+			local level = from:Lerp(to, t)
+			local pos = Vector3.new(level.X, from.Y + (to.Y - from.Y) * t * t, level.Z)
+			local dir = pos - last
+			if dir.Magnitude > 0.01 then
+				bomb.CFrame = CFrame.lookAt(pos, pos + dir)
+				fins.CFrame = bomb.CFrame * CFrame.new(0, 0, 1)
+			end
+			last = pos
+			if t >= 1 then
+				break
+			end
+			task.wait()
+		end
+		bomb:Destroy()
+		fins:Destroy()
+		marker:Destroy()
+		Fx.Boom(to, splash)
+	end)
+end
+
 local RUBBLE = Color3.fromRGB(70, 66, 62)
 
 -- The floor cracking where something is about to come up

@@ -23,6 +23,7 @@ local STING: { [string]: { any } } = {
 	Titans = { "WaveTitan", 1 },
 	Undermined = { "Burrow", 0.55 },
 	Glitch = { "WaveGlitch", 1 },
+	AirRaid = { "Alarm", 0.8 },
 }
 
 local player = Players.LocalPlayer
@@ -89,6 +90,11 @@ local LOOKS: { [string]: Look } = {
 		Brightness = -0.05, Contrast = 0.3, Saturation = -0.1, Accent = rgb(60, 255, 130),
 		Particle = rgb(60, 255, 130), ParticleRate = 70, ParticleSize = 0.22, ParticleFall = 26, ParticleGlow = 1,
 		Flicker = true,
+	},
+	AirRaid = {
+		Ambient = rgb(170, 190, 225), Fog = rgb(38, 48, 70), FogStart = 40, FogEnd = 230, Tint = rgb(205, 220, 255),
+		Brightness = -0.08, Contrast = 0.22, Saturation = -0.25, Accent = rgb(255, 200, 60),
+		Particle = rgb(70, 70, 76), ParticleRate = 22, ParticleSize = 0.3, ParticleFall = 3, ParticleGlow = 0,
 	},
 }
 
@@ -210,6 +216,9 @@ local function summary(wave: any): string
 	end
 	if wave.AllBurrow then
 		table.insert(bits, "all burrow")
+	end
+	if wave.AirShare and wave.AirShare >= 1 then
+		table.insert(bits, "everything flies")
 	end
 	if wave.Blink then
 		table.insert(bits, "they teleport")

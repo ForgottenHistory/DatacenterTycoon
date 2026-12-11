@@ -441,11 +441,15 @@ end
 local function pickTarget(raid: GnomeService.Raid, t: Turret, range: number): GnomeService.Gnome?
 	local best: GnomeService.Gnome? = nil
 	local bestScore = math.huge
+	local reachesAir = Config.TurretReachesAir(t.Type)
 	for _, g in raid.Gnomes do
-		if g.Alive then
+		if g.Alive and (reachesAir or not g.Fly) then
 			local d = (flat(g.Root.Position) - flat(t.Position)).Magnitude
 			if d <= range then
 				local score = if t.Type.PrefersArmor then -g.Health + d * 0.01 else d
+				if t.Type.AntiAir and g.Fly then
+					score -= 1e15 -- flak goes for whatever is flying first
+				end
 				if score < bestScore then
 					best, bestScore = g, score
 				end
@@ -494,7 +498,7 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 		for _, g in raid.Gnomes do
 			if g.Alive then
 				local d = (flat(g.Root.Position) - flat(at)).Magnitude
-				local reach = if Config.GnomeBase(g.Kind) == "Tank" then 9 else 4 + 2 * g.Kind.Scale
+				local reach = if g.Fly then 4 + GnomeService.BodyRadius(g) elseif Config.GnomeBase(g.Kind) == "Tank" then 9 else 4 + 2 * g.Kind.Scale
 				if d <= reach and d < bestDist then
 					target, bestDist = g, d
 				end
@@ -508,6 +512,9 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 		end
 		at = target.Root.Position
 		aim(t, at)
+	end
+	if tt.AntiAir and target and target.Fly then
+		damage *= tt.AntiAir
 	end
 	if now < t.NextShot then
 		return
@@ -528,7 +535,7 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 	elseif kind == "Thumper" then
 		-- One slam: everything standing inside the ring takes it
 		local floor = Vector3.new(t.Position.X, GROUND_Y, t.Position.Z)
-		GnomeService.DamageArea(raid, floor, range, damage)
+		GnomeService.DamageArea(raid, floor, range, damage, true)
 		table.insert(shots, { t.Model, "Thumper", { floor, Vector3.new(range, 0, 0) } })
 	elseif kind == "Orbital" then
 		local splash = tt.Splash or 8
@@ -542,7 +549,7 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 		for _, g in raid.Gnomes do
 			local offset = flat(g.Root.Position - t.Position)
 			local d = offset.Magnitude
-			if g.Alive and d <= range and (d < 2 or offset.Unit:Dot(dir) >= cosCone) then
+			if g.Alive and not g.Fly and d <= range and (d < 2 or offset.Unit:Dot(dir) >= cosCone) then
 				table.insert(burned, g)
 			end
 		end

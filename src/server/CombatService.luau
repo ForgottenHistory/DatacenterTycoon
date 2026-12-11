@@ -177,6 +177,9 @@ function CombatService.Fire(ctx: ShotContext, aim: any, claimed: any): (Vector3?
 	if claimedGnome and claimedGnome.Alive then
 		local target = claimedGnome.Root.Position
 		local tolerance = if claimedGnome.Kind.Id == "Tank" then 12 else 6 * claimedGnome.Kind.Scale
+		if claimedGnome.Fly then
+			tolerance = 6 + GnomeService.BodyRadius(claimedGnome) * 1.6 -- a zeppelin is a long way from end to end
+		end
 		local dist = (target - eye).Magnitude
 		if (aim - target).Magnitude <= tolerance and dist <= weapon.Range then
 			local wallParams = RaycastParams.new()

@@ -2,8 +2,8 @@
 
 A Roblox tycoon: build an endless datacenter of GPU racks in a white backrooms
 void, while gnomes raid it to steal your graphics cards. More compute brings
-bigger raids, from thieves up to gnome armies and tanks. Fight back with your
-gun, armor and floor-standing turrets.
+bigger raids, from thieves up to gnome armies, tanks, zeppelins, a flying
+carrier and dragons. Fight back with your gun, armor and floor-standing turrets.
 
 ## Building a server
 
@@ -117,6 +117,7 @@ panel lists its modifiers. Rules are in `Config.Waves`, looks in `src/client/Wav
 | Titan March | A third as many, nearly twice the size, x5 health, x4 bounty. The camera thumps. |
 | Undermined | Every gnome burrows up inside the base. Dust haze. |
 | Matrix Glitch | Gnomes skip forward every few seconds; the picture flickers. x2 bounty. |
+| Air Raid | The whole raid flies (20% bigger, x1.5 bounty). Sirens, dusk and falling ash. Only once a flyer has found you. |
 
 **Layers and co-op.** Every player's datacenter is its own layer, and each has an elevator booth
 off to the side of the deliveries. Its panel lists every layer on the server. Riding home is
@@ -158,6 +159,35 @@ Some kinds do more than walk in and steal:
   of Uptime, Zargothrax the Unpatched. A boss has a health bar at the top of the screen and keeps
   summoning reinforcements up through the floor (`Config.Boss`).
 
+**The air wing.** Once your compute attracts the first flyer (300), 30% of every raid's budget is
+spent on aircraft instead of the column on the ground, drawn from the newest three flying kinds
+(`Config.Air`; a kind flies if it has `Flies`, its cruising height). The ceiling is still there, so
+they come in low:
+
+- **Gnome Gyrocopter**, **Gnome Gunship**: hover and shoot like soldiers.
+- **Balloon Thief**, **Soul Lantern**: drift over a rack, fish a GPU out on a hook and float off with it.
+- **Gnome Biplane**, **Gnome Jet**, **Cinder Drake**: can't stop, so they make strafing runs. Drakes
+  breathe a cone of fire instead of bullets (`Breath`).
+- **Gnome Bomber**, **Magma Wyrm**: fly over a turret, a cabled rack or you and drop on it.
+- **War Zeppelin**, **Sky Dreadnought**, **Abyssal Ark**: slow airships that shell like tanks and
+  parachute troops in once they are over the racks (`Drops`, `DropCount`).
+- **Air bosses**: The Crimson Baron (a triplane that calls gyrocopters), the flying carrier
+  *Unscheduled Downtime* (launches jets, drops mechs) and Ignarax, the last server dragon. They share
+  the every-fourth-raid slot with the ground bosses: whichever your compute unlocked last leads.
+
+Flame turrets and thumpers can't touch anything that flies; everything else can. Whatever is shot
+down falls burning and its wreck does a quarter of its health to the gnomes it lands on. Flyers are
+built from parts in `GnomeService` (`buildCopter`, `buildAirship`, ...), held up by a LinearVelocity
+and an AlignOrientation instead of a Humanoid, and `client/GnomeAnimator` turns their propellers and
+beats their wings (`Spin` and `Flap` joints).
+
+Turrets built for the air (`AntiAir`): **Flak Tower** (Matrix 2), **Skyhammer Battery** (5) and
+**Starfall Lance** (8) shoot flyers first and hit them three times as hard.
+
+On the ground, anything with a body radius of 3 studs or more (every tank, mechs, bosses, most of a
+Titan March) collides with the floor only and walks straight through racks and furniture, so the
+big ones can no longer wedge themselves between the servers (`Config.Air.Clip`).
+
 Turrets built for these: Seismic Thumper and Tectonic Hammer (area slam, no burrowing in range),
 Long Tom Counter-Battery (out-ranges howitzers), Orbital Uplink and Judgement Array (strike the
 biggest thing anywhere on the floor).
@@ -185,4 +215,6 @@ game.ServerStorage.TycoonDebug:Invoke("Clear")        -- every gnome on your lay
 game.ServerStorage.TycoonDebug:Invoke("Turrets")      -- one of every turret, not yet cabled
 game.ServerStorage.TycoonDebug:Invoke("Spawn", "Imp") -- one gnome of that kind (every kind if omitted)
 game.ServerStorage.TycoonDebug:Invoke("Spawn", "Krumpus") -- a boss: Grimbold, Krumpus, Skullwrench, Malgrim, Zargothrax
+game.ServerStorage.TycoonDebug:Invoke("Spawn", "Carrier") -- an air boss: Baron, Carrier, Ignarax
+game.ServerStorage.TycoonDebug:Invoke("Wave", "AirRaid")  -- needs 300 compute: FillRacks first
 ```

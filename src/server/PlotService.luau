@@ -8,6 +8,10 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+pcall(function()
+	game:GetService("PhysicsService"):RegisterCollisionGroup("Floor")
+end)
+
 local Config = require(ReplicatedStorage.Shared.Config)
 local Format = require(ReplicatedStorage.Shared.Format)
 
@@ -147,7 +151,8 @@ local function buildWarehouse(plot: Plot)
 	for tx = -1, 1 do
 		for tz = -1, 1 do
 			local offset = CFrame.new(tx * TILE, 0, tz * TILE)
-			makePart("Floor", Vector3.new(TILE, 1, TILE), o * offset * CFrame.new(0, 0.5, 0), COLORS.Floor, Enum.Material.SmoothPlastic, model)
+			local floor = makePart("Floor", Vector3.new(TILE, 1, TILE), o * offset * CFrame.new(0, 0.5, 0), COLORS.Floor, Enum.Material.SmoothPlastic, model)
+			floor.CollisionGroup = "Floor" -- the one thing the biggest gnomes still collide with
 			local ceiling = makePart("Ceiling", Vector3.new(TILE, 2, TILE), o * offset * CFrame.new(0, 1 + h + 1, 0), COLORS.Ceiling, Enum.Material.SmoothPlastic, model)
 			ceiling.CastShadow = false
 		end

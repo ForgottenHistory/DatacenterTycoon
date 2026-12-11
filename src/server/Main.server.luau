@@ -1615,7 +1615,7 @@ if game:GetService("RunService"):IsStudio() then
 			end
 			PlotService.RefreshPads(session.Plot, session.Data.Racks)
 		elseif command == "Wave" then
-			-- a special wave by id (BloodMoon, Blackout, GoldRush, Swarm, Titans, Undermined, Glitch), in a few seconds
+			-- a special wave by id (BloodMoon, Blackout, GoldRush, Swarm, Titans, Undermined, Glitch, AirRaid), in a few seconds
 			GnomeService.ForceWave(session.Raid, tostring(value))
 			session.Raid.NextAt = os.clock() + 3
 		elseif command == "Broker" then

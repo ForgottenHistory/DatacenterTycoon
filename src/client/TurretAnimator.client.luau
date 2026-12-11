@@ -116,6 +116,9 @@ end
 -- Later turrets share a body with an early one but not its voice: { sound, pitch }
 local VOICE: { [string]: { any } } = {
 	PlasmaSentry = { "Plasma", 1.15 },
+	Flak = { "Flak", 1.4 },
+	Sam = { "Rocket", 1 },
+	Starfall = { "Chrono", 0.8 },
 	Chrono = { "Chrono", 0.9 },
 	Rail = { "Rail", 1.1 },
 	Mortar = { "Mortar", 1 },

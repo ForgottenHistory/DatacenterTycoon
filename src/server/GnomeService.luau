@@ -2,7 +2,8 @@
 -- Gnome raids. Each player gets a raid director that sends waves of gnomes out
 -- of the fog. Thieves and brutes walk up to racks and carry GPUs off into the
 -- fog; soldiers shoot the player; tanks shell the player and knock racks
--- offline. The more compute you run, the bigger the raids get.
+-- offline. The more compute you run, the bigger the raids get. Later raids
+-- bring an air wing: gyrocopters, balloons, planes, airships and dragons.
 
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -31,6 +32,16 @@ end)
 for _, group in { "Default", "Gnomes", "GnomeLatched" } do
 	PhysicsService:CollisionGroupSetCollidable("GnomeLatched", group, false)
 end
+-- The really big ones would wedge themselves between the racks, so they
+-- collide with the floor (PlotService's "Floor" group) and nothing else
+for _, group in { "GnomesBig", "Floor", "Turrets" } do
+	pcall(function()
+		PhysicsService:RegisterCollisionGroup(group)
+	end)
+end
+for _, group in { "Default", "Gnomes", "GnomeLatched", "GnomesBig", "Turrets" } do
+	PhysicsService:CollisionGroupSetCollidable("GnomesBig", group, false)
+end
 
 export type Hooks = {
 	Set: (name: string, value: any) -> (), -- a HUD value for everyone on this layer
@@ -52,11 +63,40 @@ export type Hooks = {
 
 type Carried = { Gpu: string, Slot: string, Bay: string }
 
+-- How a flyer is held up and where it is headed
+type Fly = {
+	Plane: boolean, -- always moving, turns in arcs (planes and dragons); the rest hover
+	Alt: number, -- studs above the floor
+	Goal: Vector3,
+	Offset: Vector3, -- hoverers: its own station off to one side, so a flight doesn't stack up on one spot
+	Face: Vector3?, -- hoverers: what to point at while holding station
+	Heading: Vector3,
+	Vel: Vector3,
+	Bank: number,
+	Turn: number,
+	Accel: number,
+	Tilt: number,
+	Bob: number,
+	Seed: number,
+	Mover: LinearVelocity,
+	Gyro: AlignOrientation,
+	Phase: string, -- planes: "In" on a run, "Out" coming back round
+	PhaseUntil: number,
+	Turret: any?, -- what this run is aimed at, if not a player
+	Slot: string?,
+	Picked: boolean,
+	Breath: ParticleEmitter?,
+}
+
 export type Gnome = {
 	Kind: Config.GnomeKind,
 	Model: Model,
 	Root: BasePart,
-	Humanoid: Humanoid,
+	Humanoid: Humanoid, -- not on flyers: check Fly first
+	Fly: Fly?,
+	Clip: boolean, -- too big for the aisles: walks straight through the furniture
+	Dropped: number, -- airships: paratroopers already out
+	NextDrop: number,
 	Health: number,
 	MaxHealth: number,
 	Bounty: number,
@@ -897,11 +937,529 @@ local function buildGnome(kind: Config.GnomeKind, at: Vector3, facing: Vector3):
 	return model, root, humanoid, hipHeight
 end
 
+-- ── Things that fly ──────────────────────────────────────────────────────
+-- Gyrocopters, balloons, planes, airships, a carrier and dragons. They are
+-- built here from plain parts (facing -Z, around a root at the middle of the
+-- hull) and hang from a LinearVelocity and an AlignOrientation instead of
+-- walking on a Humanoid. Propellers and wings are Motor6Ds named Spin and
+-- Flap that client/GnomeAnimator turns.
+
+type AirLook = {
+	Hull: Color3,
+	Trim: Color3,
+	Dark: Color3,
+	Glow: Color3,
+	Hat: Color3,
+	Metal: boolean?, -- plated hull
+	Neon: boolean?, -- the trim glows
+	Fire: number?,
+	Wings: number?, -- planes: how many stacked
+	Twin: boolean?, -- planes: an engine on each wing and a bomb bay
+	Jet: boolean?,
+	Pods: boolean?, -- copters: rocket pods
+	Skull: boolean?, -- balloons: the envelope has a face
+	Crown: boolean?,
+}
+
+local AIR_LOOKS: { [string]: AirLook } = {
+	Gyro = { Hull = rgb(200, 60, 50), Trim = rgb(240, 200, 70), Dark = rgb(50, 50, 56), Glow = rgb(255, 230, 150), Hat = rgb(220, 40, 40) },
+	Gunship = { Hull = rgb(58, 66, 52), Trim = rgb(34, 38, 32), Dark = rgb(22, 22, 24), Glow = rgb(255, 60, 40), Hat = rgb(40, 50, 36), Metal = true, Pods = true },
+	Balloon = { Hull = rgb(220, 50, 50), Trim = rgb(250, 220, 90), Dark = rgb(120, 84, 50), Glow = rgb(255, 170, 60), Hat = rgb(60, 90, 200) },
+	Lantern = { Hull = rgb(120, 235, 110), Trim = rgb(30, 20, 40), Dark = rgb(24, 16, 30), Glow = rgb(140, 255, 120), Hat = rgb(30, 20, 40), Skull = true, Fire = 6 },
+	Biplane = { Hull = rgb(70, 110, 70), Trim = rgb(230, 200, 90), Dark = rgb(40, 40, 44), Glow = rgb(255, 230, 150), Hat = rgb(110, 70, 40), Wings = 2 },
+	Bomber = { Hull = rgb(84, 92, 72), Trim = rgb(52, 58, 46), Dark = rgb(26, 26, 28), Glow = rgb(255, 200, 80), Hat = rgb(60, 75, 40), Wings = 1, Twin = true },
+	Jet = { Hull = rgb(120, 130, 146), Trim = rgb(230, 170, 30), Dark = rgb(30, 32, 38), Glow = rgb(80, 230, 255), Hat = rgb(30, 32, 38), Jet = true, Metal = true },
+	Baron = { Hull = rgb(190, 20, 24), Trim = rgb(24, 22, 22), Dark = rgb(30, 26, 26), Glow = GOLD, Hat = rgb(24, 22, 22), Wings = 3, Crown = true },
+	Zeppelin = { Hull = rgb(156, 154, 140), Trim = rgb(150, 30, 30), Dark = rgb(64, 52, 40), Glow = rgb(255, 220, 140), Hat = rgb(150, 30, 30) },
+	Dreadnought = { Hull = rgb(58, 64, 76), Trim = rgb(230, 170, 30), Dark = rgb(28, 30, 36), Glow = rgb(255, 60, 40), Hat = rgb(28, 30, 36), Metal = true },
+	Ark = { Hull = rgb(26, 8, 10), Trim = rgb(255, 50, 10), Dark = rgb(12, 4, 6), Glow = rgb(255, 200, 60), Hat = rgb(12, 4, 6), Neon = true, Fire = 12 },
+	Carrier = { Hull = rgb(70, 78, 92), Trim = rgb(52, 58, 70), Dark = rgb(30, 32, 38), Glow = rgb(255, 200, 60), Hat = rgb(30, 32, 38), Metal = true },
+	Drake = { Hull = rgb(170, 40, 24), Trim = rgb(240, 150, 50), Dark = rgb(70, 12, 10), Glow = rgb(255, 230, 60), Hat = BONE },
+	Wyrm = { Hull = rgb(32, 28, 30), Trim = rgb(255, 90, 20), Dark = rgb(16, 13, 13), Glow = rgb(255, 150, 40), Hat = rgb(16, 13, 13), Neon = true, Fire = 5 },
+	Ignarax = { Hull = rgb(36, 6, 10), Trim = rgb(255, 70, 20), Dark = rgb(14, 2, 4), Glow = rgb(255, 255, 255), Hat = GOLD, Neon = true, Fire = 12, Crown = true },
+}
+
+-- How much room a kind takes up, for blasts, aim and health bars
+local AIR_SIZE: { [string]: { Radius: number, Top: number } } = {
+	Copter = { Radius = 2.4, Top = 6 },
+	Balloon = { Radius = 2.5, Top = 15.5 },
+	Plane = { Radius = 3, Top = 4 },
+	Airship = { Radius = 8, Top = 7 },
+	Carrier = { Radius = 16, Top = 11 },
+	Dragon = { Radius = 3.5, Top = 4.5 },
+}
+
+local function bodyRadius(kind: Config.GnomeKind): number
+	local base = Config.GnomeBase(kind)
+	local air = if kind.Flies then AIR_SIZE[base] else nil
+	if air then
+		return air.Radius * kind.Scale
+	end
+	return if base == "Tank" then 5 else kind.Scale
+end
+
+local function airPart(model: Model, anchor: BasePart, root: BasePart, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material?, shape: Enum.PartType?): Part
+	local p = Instance.new("Part")
+	p.Size = size
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	if shape then
+		p.Shape = shape
+	end
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.CanCollide = false
+	p.CanTouch = false
+	p.Massless = true
+	p.CastShadow = false
+	p.CollisionGroup = "Gnomes"
+	p.CFrame = root.CFrame * offset
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = anchor
+	weld.Part1 = p
+	weld.Parent = p
+	p.Parent = model
+	return p
+end
+
+local function airBall(model: Model, anchor: BasePart, root: BasePart, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material?): Part
+	local p = airPart(model, anchor, root, size, offset, color, material)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Parent = p
+	return p
+end
+
+local function lookAlong(from: Vector3, to: Vector3): CFrame
+	local dir = (to - from).Unit
+	return CFrame.lookAt((from + to) / 2, to, if math.abs(dir.Y) > 0.98 then Vector3.zAxis else Vector3.yAxis)
+end
+
+-- A round bar between two points (root space)
+local function airTube(model: Model, anchor: BasePart, root: BasePart, from: Vector3, to: Vector3, thick: number, color: Color3, material: Enum.Material?): Part
+	local size = Vector3.new((to - from).Magnitude, thick, thick)
+	return airPart(model, anchor, root, size, lookAlong(from, to) * CFrame.Angles(0, math.pi / 2, 0), color, material, Enum.PartType.Cylinder)
+end
+
+-- ...and a square one
+local function airBeam(model: Model, anchor: BasePart, root: BasePart, from: Vector3, to: Vector3, thick: number, color: Color3, material: Enum.Material?): Part
+	return airPart(model, anchor, root, Vector3.new(thick, thick, (to - from).Magnitude), lookAlong(from, to), color, material)
+end
+
+-- Hands a part over from its weld to a joint the client animates
+local function airJoint(name: string, root: BasePart, p: BasePart, pivot: CFrame, attributes: { [string]: any }): Motor6D
+	for _, child in p:GetChildren() do
+		if child:IsA("WeldConstraint") then
+			child:Destroy()
+		end
+	end
+	local joint = Instance.new("Motor6D")
+	joint.Name = name
+	joint.Part0 = root
+	joint.Part1 = p
+	joint.C0 = pivot
+	joint.C1 = p.CFrame:ToObjectSpace(root.CFrame * pivot)
+	for key, value in attributes do
+		joint:SetAttribute(key, value)
+	end
+	joint.Parent = root
+	return joint
+end
+
+-- A propeller or rotor: a hub with blades across `axis`, spinning on it
+local function airProp(model: Model, root: BasePart, at: Vector3, axis: Vector3, span: number, color: Color3, rate: number, bars: number?)
+	local hub = airTube(model, root, root, at - axis * span * 0.04, at + axis * span * 0.04, span * 0.1, color, Enum.Material.Metal)
+	local side = if math.abs(axis.Y) > 0.9 then Vector3.xAxis else axis:Cross(Vector3.yAxis).Unit
+	local n = bars or 2
+	for i = 0, n - 1 do
+		local dir = CFrame.fromAxisAngle(axis, i * math.pi / n):VectorToWorldSpace(side)
+		airPart(model, hub, root, Vector3.new(span * 0.08, math.max(span * 0.012, 0.06), span), CFrame.fromMatrix(at, axis:Cross(dir), axis, dir), color)
+	end
+	airJoint("Spin", root, hub, CFrame.new(at), { Axis = axis, Rate = rate })
+end
+
+local function airMuzzle(root: BasePart, at: Vector3): Attachment
+	local muzzle = Instance.new("Attachment")
+	muzzle.Name = "Muzzle"
+	muzzle.Position = at
+	muzzle.Parent = root
+	return muzzle
+end
+
+local function airLight(parent: Instance, color: Color3, range: number)
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Range = range
+	light.Brightness = 1.5
+	light.Parent = parent
+end
+
+local function airRoot(model: Model, size: Vector3, cf: CFrame): Part
+	local root = makeRoot(model, size, cf)
+	root.CanCollide = false
+	return root
+end
+
+local V3 = Vector3.new
+
+local function buildCopter(model: Model, root: BasePart, s: number, look: AirLook)
+	local hullMat = if look.Metal then Enum.Material.Metal else nil
+	airBall(model, root, root, V3(2.6, 2.4, 3.8) * s, CFrame.new(0, 0, -0.3 * s), look.Hull, hullMat)
+	local glass = airBall(model, root, root, V3(2.2, 1.7, 2.2) * s, CFrame.new(0, 0.25 * s, -1.5 * s), look.Glow, Enum.Material.Glass)
+	glass.Transparency = 0.5
+	gnomeHead(model, root, CFrame.new(0, 1.5 * s, -0.4 * s), 0.8 * s, look.Hat, look.Metal == true)
+	-- Tail boom, fin and tail rotor
+	airBeam(model, root, root, V3(0, 0.2, 1.2) * s, V3(0, 0.5, 5.8) * s, 0.45 * s, look.Dark, hullMat)
+	airPart(model, root, root, V3(0.2, 1.9, 1.3) * s, CFrame.new(0, 1.1 * s, 5.6 * s), look.Trim)
+	airProp(model, root, V3(0.4, 1.1, 5.6) * s, Vector3.xAxis, 1.9 * s, look.Dark, 55)
+	-- Skids
+	for _, x in { -1.15, 1.15 } do
+		airBeam(model, root, root, V3(x, -1.75, -2.3) * s, V3(x, -1.75, 1.9) * s, 0.22 * s, look.Dark)
+		for _, z in { -1.2, 0.9 } do
+			airBeam(model, root, root, V3(x * 0.8, -0.9, z) * s, V3(x, -1.75, z) * s, 0.16 * s, look.Dark)
+		end
+	end
+	-- Mast and main rotor
+	airTube(model, root, root, V3(0, 1, 0.9) * s, V3(0, 3.9, 0.9) * s, 0.3 * s, look.Dark, Enum.Material.Metal)
+	airProp(model, root, V3(0, 4, 0.9) * s, Vector3.yAxis, 9.5 * s, look.Dark, 38)
+	-- Chin gun
+	airTube(model, root, root, V3(0.9, -0.95, -1.4) * s, V3(0.9, -0.95, -3.2) * s, 0.24 * s, rgb(20, 20, 24), Enum.Material.Metal)
+	airMuzzle(root, V3(0.9, -0.95, -3.3) * s)
+	airPart(model, root, root, V3(2.7, 0.14, 0.3) * s, CFrame.new(0, -0.55 * s, -1.75 * s), look.Glow, Enum.Material.Neon)
+	if look.Pods then
+		airPart(model, root, root, V3(5.4, 0.2, 1.1) * s, CFrame.new(0, -0.5 * s, 0.3 * s), look.Trim, hullMat)
+		for _, x in { -2.5, 2.5 } do
+			airTube(model, root, root, V3(x, -0.9, -0.7) * s, V3(x, -0.9, 1.3) * s, 0.8 * s, look.Dark, Enum.Material.Metal)
+			airTube(model, root, root, V3(x, -0.9, -0.75) * s, V3(x, -0.9, -0.7) * s, 0.6 * s, look.Glow, Enum.Material.Neon)
+		end
+		airLight(root, look.Glow, 14)
+	end
+end
+
+local function buildBalloon(model: Model, root: BasePart, s: number, look: AirLook)
+	local bag = if look.Skull then Enum.Material.Neon else Enum.Material.Fabric
+	airPart(model, root, root, V3(2.4, 1.6, 2.4) * s, CFrame.new(), look.Dark, Enum.Material.WoodPlanks)
+	airPart(model, root, root, V3(2.65, 0.25, 2.65) * s, CFrame.new(0, 0.85 * s, 0), look.Trim)
+	gnomeHead(model, root, CFrame.new(0, 1.55 * s, 0), 0.9 * s, look.Hat, false)
+	-- Envelope with a belt, a cap and a neck over the burner
+	local envelope = airBall(model, root, root, V3(8, 9, 8) * s, CFrame.new(0, 9.2 * s, 0), look.Hull, bag)
+	if look.Skull then
+		envelope.Transparency = 0.15
+		for _, x in { -1.6, 1.6 } do
+			airBall(model, root, root, V3(1.9, 2.3, 1) * s, CFrame.new(x * s, 10 * s, -3.45 * s), look.Dark)
+		end
+		airBall(model, root, root, V3(0.8, 1.2, 0.8) * s, CFrame.new(0, 8.4 * s, -3.9 * s), look.Dark)
+		for i = -2, 2 do
+			airPart(model, root, root, V3(0.5, 1.2, 0.4) * s, CFrame.new(i * 0.7 * s, 6.5 * s, -3.4 * s), look.Dark)
+		end
+	else
+		airBall(model, root, root, V3(8.2, 2.2, 8.2) * s, CFrame.new(0, 9.2 * s, 0), look.Trim, bag)
+		airBall(model, root, root, V3(4.4, 1.6, 4.4) * s, CFrame.new(0, 13.1 * s, 0), look.Trim, bag)
+	end
+	airTube(model, root, root, V3(0, 4.2, 0) * s, V3(0, 5.4, 0) * s, 2.6 * s, look.Trim)
+	for _, x in { -1, 1 } do
+		for _, z in { -1, 1 } do
+			airBeam(model, root, root, V3(x * 1.15, 0.9, z * 1.15) * s, V3(x * 1.3, 4.4, z * 1.3) * s, 0.09 * s, rgb(60, 50, 40))
+		end
+	end
+	local burner = airPart(model, root, root, V3(0.7, 0.7, 0.7) * s, CFrame.new(0, 2.9 * s, 0), look.Glow, Enum.Material.Neon)
+	airLight(burner, look.Glow, 12)
+	local flame = Instance.new("Fire")
+	flame.Size = (look.Fire or 3) * s
+	flame.Heat = 9
+	if look.Skull then
+		flame.Color = look.Glow
+		flame.SecondaryColor = look.Hull
+	end
+	flame.Parent = burner
+	-- The line it fishes your cards out with
+	airBeam(model, root, root, V3(0, -0.8, -1.5) * s, V3(0, -5.2, -1.5) * s, 0.1 * s, rgb(60, 50, 40))
+	airPart(model, root, root, V3(0.7, 0.6, 0.2) * s, CFrame.new(0, -5.4 * s, -1.5 * s), rgb(200, 205, 215), Enum.Material.Metal)
+end
+
+local function buildPlane(model: Model, root: BasePart, s: number, look: AirLook)
+	local hullMat = if look.Metal then Enum.Material.Metal else nil
+	local wings = look.Wings or 1
+	local fat = if look.Twin then 1.25 else 1
+	airBall(model, root, root, V3(1.9 * fat, 2 * fat, 8.4) * s, CFrame.new(), look.Hull, hullMat)
+	-- Tail
+	airPart(model, root, root, V3(4.2, 0.15, 1.3) * s, CFrame.new(0, 0.25 * s, 3.5 * s), look.Hull, hullMat)
+	airPart(model, root, root, V3(0.15, 1.7, 1.4) * s, CFrame.new(0, 1.05 * s, 3.6 * s), look.Trim, hullMat)
+	gnomeHead(model, root, CFrame.new(0, 1.15 * s * fat, 0.4 * s), 0.75 * s, look.Hat, true)
+	if look.Jet then
+		-- Swept wings, intakes, a canopy and a lit tailpipe
+		for _, side in { -1, 1 } do
+			airPart(model, root, root, V3(5.6, 0.2, 2.3) * s, CFrame.new(side * 2.9 * s, -0.2 * s, 0.7 * s) * CFrame.Angles(0, -side * 0.5, 0), look.Hull, hullMat)
+			airPart(model, root, root, V3(1.2, 0.22, 2.3) * s, CFrame.new(side * 5 * s, -0.2 * s, 1.9 * s) * CFrame.Angles(0, -side * 0.5, 0), look.Trim, hullMat)
+			airPart(model, root, root, V3(0.7, 0.9, 2.6) * s, CFrame.new(side * 1.05 * s, -0.2 * s, -0.6 * s), look.Dark, hullMat)
+		end
+		local canopy = airBall(model, root, root, V3(1.3, 1.5, 2.8) * s, CFrame.new(0, 1.05 * s, 0.2 * s), look.Glow, Enum.Material.Glass)
+		canopy.Transparency = 0.55
+		local pipe = airTube(model, root, root, V3(0, 0, 3.6) * s, V3(0, 0, 4.5) * s, 1.1 * s, look.Glow, Enum.Material.Neon)
+		airLight(pipe, look.Glow, 12)
+		airBall(model, root, root, V3(0.9, 0.9, 2.4) * s, CFrame.new(0, 0, -4.4 * s), look.Dark, hullMat)
+	else
+		-- Stacked wings with struts between them
+		local heights = if wings >= 3 then { -0.75, 0.45, 1.65 } elseif wings == 2 then { -0.7, 1.55 } else { -0.2 }
+		local span = if look.Twin then 14 else 11
+		for i, y in heights do
+			airPart(model, root, root, V3(span + (i - 1) * 0.5, 0.18, 1.9) * s, CFrame.new(0, y * s, (-0.8 - (i - 1) * 0.25) * s), if i % 2 == 1 then look.Hull else look.Trim)
+		end
+		if #heights > 1 then
+			for _, x in { -3.7, 3.7 } do
+				for _, z in { -1.4, -0.3 } do
+					airBeam(model, root, root, V3(x, heights[1], z) * s, V3(x, heights[#heights], z - 0.3) * s, 0.12 * s, look.Dark)
+				end
+			end
+		end
+		if look.Twin then
+			for _, x in { -3.4, 3.4 } do
+				airTube(model, root, root, V3(x, -0.35, -2.4) * s, V3(x, -0.35, 0.2) * s, 1.1 * s, look.Trim)
+				airProp(model, root, V3(x, -0.35, -2.6) * s, Vector3.zAxis, 3 * s, look.Dark, 50)
+			end
+			local nose = airBall(model, root, root, V3(1.7, 1.7, 1.8) * s, CFrame.new(0, -0.1 * s, -3.7 * s), look.Glow, Enum.Material.Glass)
+			nose.Transparency = 0.5
+			airBall(model, root, root, V3(0.9, 0.9, 2.4) * s, CFrame.new(0, -1.5 * s, 0), look.Dark, Enum.Material.Metal)
+		else
+			airTube(model, root, root, V3(0, 0, -4.3) * s, V3(0, 0, -3.4) * s, 1.8 * s, look.Trim)
+			airProp(model, root, V3(0, 0, -4.5) * s, Vector3.zAxis, 3.8 * s, look.Dark, 50)
+		end
+		for _, x in { -0.9, 0.9 } do
+			airBeam(model, root, root, V3(x * 0.6, -0.7, -1.4) * s, V3(x, -1.7, -1.5) * s, 0.14 * s, look.Dark)
+			airTube(model, root, root, V3(x - 0.15, -1.75, -1.5) * s, V3(x + 0.15, -1.75, -1.5) * s, 0.9 * s, rgb(24, 24, 24))
+		end
+	end
+	airMuzzle(root, if look.Twin then V3(0, -1.9, 0) * s else V3(0, -0.3, -4.9) * s)
+end
+
+local function buildAirship(model: Model, root: BasePart, s: number, look: AirLook)
+	local hullMat = if look.Metal then Enum.Material.Metal else Enum.Material.Fabric
+	local trimMat = if look.Neon then Enum.Material.Neon else hullMat
+	airBall(model, root, root, V3(8, 8, 26) * s, CFrame.new(), look.Hull, hullMat)
+	airBall(model, root, root, V3(5.2, 5.2, 6) * s, CFrame.new(0, 0, -10.5 * s), look.Trim, trimMat)
+	for _, z in { -5, 0, 5 } do
+		airBall(model, root, root, V3(8.15, 8.15, 1.1) * s * (if z == 0 then 1 else 0.94), CFrame.new(0, 0, z * s), look.Trim, trimMat)
+	end
+	-- Tail fins
+	for _, y in { -1, 1 } do
+		airPart(model, root, root, V3(0.3, 4.2, 4.2) * s, CFrame.new(0, y * 3.6 * s, 10.6 * s), look.Trim, trimMat)
+		airPart(model, root, root, V3(4.2, 0.3, 4.2) * s, CFrame.new(y * 3.6 * s, 0, 10.6 * s), look.Trim, trimMat)
+	end
+	-- Gondola slung underneath, lit from inside
+	airPart(model, root, root, V3(2.8, 2, 10) * s, CFrame.new(0, -4.9 * s, -0.5 * s), look.Dark, if look.Metal then Enum.Material.Metal else Enum.Material.WoodPlanks)
+	local windows = airPart(model, root, root, V3(2.9, 0.55, 8.6) * s, CFrame.new(0, -4.6 * s, -0.5 * s), look.Glow, Enum.Material.Neon)
+	airLight(windows, look.Glow, 16)
+	for _, z in { -4, 3 } do
+		for _, x in { -1.2, 1.2 } do
+			airBeam(model, root, root, V3(x, -3.9, z) * s, V3(x * 1.6, -3, z) * s, 0.14 * s, look.Dark)
+		end
+	end
+	-- Engines either side, and guns out of the gondola
+	for _, x in { -1, 1 } do
+		airBeam(model, root, root, V3(x * 1.4, -4.6, 3) * s, V3(x * 3.3, -3.9, 3) * s, 0.2 * s, look.Dark)
+		airTube(model, root, root, V3(x * 3.5, -3.8, 2.2) * s, V3(x * 3.5, -3.8, 4) * s, 1.1 * s, look.Dark, Enum.Material.Metal)
+		airProp(model, root, V3(x * 3.5, -3.8, 4.25) * s, Vector3.zAxis, 3 * s, look.Trim, 34)
+		for _, z in { -3.4, -1.2 } do
+			airTube(model, root, root, V3(x * 1.3, -5.2, z) * s, V3(x * 3, -6.1, z) * s, 0.4 * s, rgb(20, 20, 24), Enum.Material.Metal)
+		end
+	end
+	gnomeHead(model, root, CFrame.new(0, -3.5 * s, -5.2 * s), 0.8 * s, look.Hat, false)
+	if look.Metal then
+		-- Dreadnoughts carry a turret on the roof and a ram on the nose
+		airPart(model, root, root, V3(2.4, 1, 3) * s, CFrame.new(0, 4.2 * s, -2 * s), look.Dark, Enum.Material.Metal)
+		airTube(model, root, root, V3(0, 4.4, -3.2) * s, V3(0, 4.6, -6) * s, 0.4 * s, rgb(20, 20, 24), Enum.Material.Metal)
+		airBall(model, root, root, V3(1.6, 1.6, 5) * s, CFrame.new(0, 0, -13.4 * s), look.Trim, Enum.Material.Metal)
+	end
+	if look.Fire then
+		local fire = Instance.new("Fire")
+		fire.Size = look.Fire * s
+		fire.Heat = 4
+		fire.Parent = windows
+	end
+	airMuzzle(root, V3(0, -6.2, -0.5) * s)
+end
+
+local function buildCarrier(model: Model, root: BasePart, s: number, look: AirLook)
+	local metal = Enum.Material.Metal
+	-- Hull, keel and a flight deck wider than both
+	airPart(model, root, root, V3(16, 4, 38) * s, CFrame.new(0, -0.4 * s, 0), look.Hull, metal)
+	airPart(model, root, root, V3(10, 2.6, 30) * s, CFrame.new(0, -3.6 * s, 0), look.Trim, metal)
+	airPart(model, root, root, V3(12, 3, 6) * s, CFrame.new(0, -0.9 * s, -20.5 * s) * CFrame.Angles(math.rad(22), 0, 0), look.Hull, metal)
+	airPart(model, root, root, V3(21, 0.9, 44) * s, CFrame.new(0, 2 * s, -1 * s), look.Dark, metal)
+	airPart(model, root, root, V3(0.5, 0.1, 40) * s, CFrame.new(-3 * s, 2.5 * s, -1 * s), look.Glow, Enum.Material.Neon)
+	for z = -18, 16, 4 do
+		airPart(model, root, root, V3(0.35, 0.1, 1.6) * s, CFrame.new(1.5 * s, 2.5 * s, z * s), rgb(235, 235, 235), Enum.Material.Neon)
+		for _, x in { -9.8, 9.8 } do
+			airPart(model, root, root, V3(0.3, 0.3, 0.3) * s, CFrame.new(x * s, 2.6 * s, z * s), rgb(255, 60, 40), Enum.Material.Neon)
+		end
+	end
+	-- The island: bridge, lit windows, a radar that turns
+	airPart(model, root, root, V3(4, 5.6, 9) * s, CFrame.new(8 * s, 5.2 * s, 5 * s), look.Trim, metal)
+	local bridge = airPart(model, root, root, V3(4.2, 0.8, 9.2) * s, CFrame.new(8 * s, 6.6 * s, 5 * s), look.Glow, Enum.Material.Neon)
+	airLight(bridge, look.Glow, 26)
+	airPart(model, root, root, V3(3, 1.4, 5) * s, CFrame.new(8 * s, 8.7 * s, 5 * s), look.Hull, metal)
+	local radar = airPart(model, root, root, V3(3.4, 1.1, 0.25) * s, CFrame.new(8 * s, 10 * s, 5 * s), look.Dark, metal)
+	airJoint("Spin", root, radar, CFrame.new(V3(8, 10, 5) * s), { Axis = Vector3.yAxis, Rate = 1.6 })
+	gnomeHead(model, root, CFrame.new(8 * s, 8.9 * s, 1.6 * s), 1.1 * s, look.Hat, false)
+	-- Hangar mouth glowing at the stern
+	airPart(model, root, root, V3(11, 2.6, 0.3) * s, CFrame.new(0, -0.2 * s, 19.05 * s), look.Glow, Enum.Material.Neon)
+	-- Four lift fans on outriggers
+	for _, x in { -1, 1 } do
+		for _, z in { -1, 1 } do
+			local at = V3(x * 14.5, 0.2, z * 13 - 1) * s
+			airPart(model, root, root, V3(6.5, 1.2, 3.4) * s, CFrame.new(x * 9.6 * s, 0.2 * s, (z * 13 - 1) * s), look.Trim, metal)
+			local ring = airTube(model, root, root, at - V3(0, 0.9, 0) * s, at + V3(0, 0.9, 0) * s, 9.4 * s, look.Dark, metal)
+			ring.Transparency = 0
+			local wash = airTube(model, root, root, at - V3(0, 1.05, 0) * s, at - V3(0, 0.9, 0) * s, 8 * s, rgb(120, 220, 255), Enum.Material.Neon)
+			wash.Transparency = 0.25
+			airProp(model, root, at + V3(0, 1.05, 0) * s, Vector3.yAxis, 8.6 * s, look.Hull, 30, 3)
+		end
+	end
+	-- Belly turrets
+	for _, z in { -10, 0, 10 } do
+		airBall(model, root, root, V3(2.6, 2.6, 2.6) * s, CFrame.new(0, -5 * s, z * s), look.Dark, metal)
+		for _, x in { -0.5, 0.5 } do
+			airTube(model, root, root, V3(x, -5.4, z) * s, V3(x, -6.8, z - 1.8) * s, 0.4 * s, rgb(20, 20, 24), metal)
+		end
+	end
+	-- A couple of jets chained down on deck
+	for i, z in { -13, -6 } do
+		local at = CFrame.new((if i == 1 then 4 else 5.5) * s, 3 * s, z * s) * CFrame.Angles(0, math.rad(-25), 0)
+		airBall(model, root, root, V3(0.9, 0.9, 4.2) * s, at, rgb(120, 130, 146), metal)
+		airPart(model, root, root, V3(4.6, 0.12, 1.3) * s, at * CFrame.new(0, 0, 0.5 * s), rgb(120, 130, 146), metal)
+		airPart(model, root, root, V3(0.1, 0.9, 0.8) * s, at * CFrame.new(0, 0.5 * s, 1.7 * s), look.Glow, metal)
+	end
+	airMuzzle(root, V3(0, -6.6, 0) * s)
+end
+
+local function buildDragon(model: Model, root: BasePart, s: number, look: AirLook)
+	local trimMat = if look.Neon then Enum.Material.Neon else nil
+	airBall(model, root, root, V3(3, 2.8, 7.4) * s, CFrame.new(), look.Hull)
+	airBall(model, root, root, V3(2.3, 2, 6.2) * s, CFrame.new(0, -0.6 * s, 0), look.Trim, trimMat)
+	-- Neck and head
+	airBall(model, root, root, V3(1.9, 1.9, 3) * s, CFrame.new(0, 0.5 * s, -3.9 * s) * CFrame.Angles(math.rad(18), 0, 0), look.Hull)
+	airBall(model, root, root, V3(1.5, 1.5, 2.8) * s, CFrame.new(0, 1.1 * s, -5.7 * s) * CFrame.Angles(math.rad(14), 0, 0), look.Hull)
+	local head = airBall(model, root, root, V3(1.8, 1.6, 2.8) * s, CFrame.new(0, 1.5 * s, -7.5 * s), look.Hull)
+	airBall(model, root, root, V3(1.3, 0.9, 1.9) * s, CFrame.new(0, 1.3 * s, -8.9 * s), look.Hull)
+	airBall(model, root, root, V3(1.1, 0.5, 1.8) * s, CFrame.new(0, 0.75 * s, -8.6 * s) * CFrame.Angles(math.rad(-14), 0, 0), look.Dark)
+	for _, x in { -1, 1 } do
+		airBall(model, root, root, V3(0.35, 0.4, 0.5) * s, CFrame.new(x * 0.62 * s, 1.95 * s, -7.9 * s), look.Glow, Enum.Material.Neon)
+		airBeam(model, root, root, V3(x * 0.55, 2.1, -6.9) * s, V3(x * 0.95, 3.1, -5.4) * s, 0.32 * s, look.Hat)
+		if look.Crown then
+			airBeam(model, root, root, V3(x * 0.8, 1.7, -6.8) * s, V3(x * 1.8, 2.2, -5.2) * s, 0.26 * s, look.Hat)
+		end
+		-- Legs tucked up under the belly
+		for _, z in { -1.9, 1.9 } do
+			airBall(model, root, root, V3(0.9, 1.5, 1.2) * s, CFrame.new(x * 1.15 * s, -1.3 * s, z * s) * CFrame.Angles(math.rad(30), 0, 0), look.Hull)
+		end
+	end
+	airLight(head, look.Glow, 10 + 4 * s)
+	-- Spines down the back, and a tail that tapers to a blade
+	for i = 0, 5 do
+		airPart(model, root, root, V3(0.2, 0.8, 0.7) * s, CFrame.new(0, 1.5 * s, (-2.5 + i) * s) * CFrame.Angles(math.rad(25), 0, 0), look.Trim, trimMat)
+	end
+	local tail = { { 4.4, 1.9 }, { 6.5, 1.4 }, { 8.3, 1 }, { 9.9, 0.65 } }
+	for _, seg in tail do
+		airBall(model, root, root, V3(seg[2], seg[2], 2.6) * s, CFrame.new(0, 0, seg[1] * s), look.Hull)
+	end
+	airPart(model, root, root, V3(1.7, 0.15, 1.4) * s, CFrame.new(0, 0, 11.2 * s) * CFrame.Angles(0, math.rad(45), 0), look.Trim, trimMat)
+	-- Wings: a leading bone each, with the membrane hung behind it
+	for _, side in { -1, 1 } do
+		local shoulder = V3(side * 1.1, 1, -1.2) * s
+		local elbow = V3(side * 5.2, 1.6, -1.8) * s
+		local tip = V3(side * 9.4, 1.1, 0.4) * s
+		local bone = airBeam(model, root, root, shoulder, elbow, 0.34 * s, look.Dark)
+		airBeam(model, bone, root, elbow, tip, 0.26 * s, look.Dark)
+		local inner = airPart(model, bone, root, V3(4.2, 0.1, 4.6) * s, CFrame.new(side * 3.1 * s, 1.25 * s, 0.6 * s) * CFrame.Angles(0, 0, side * 0.14), look.Dark)
+		local outer = airPart(model, bone, root, V3(4.4, 0.1, 3.6) * s, CFrame.new(side * 7.2 * s, 1.3 * s, 1.5 * s) * CFrame.Angles(0, side * -0.3, side * -0.1), look.Dark)
+		inner.Transparency = 0.12
+		outer.Transparency = 0.12
+		for _, x in { 3, 5.2, 7.4 } do
+			airBeam(model, bone, root, V3(side * x, 1.35, -1.4) * s, V3(side * (x + 0.5), 1.3, 3) * s, 0.14 * s, look.Trim, trimMat)
+		end
+		airJoint("Flap", root, bone, CFrame.new(shoulder), { Side = side, Amp = 0.55, Rate = 6.5 / math.sqrt(s) })
+	end
+	-- The fire it breathes on the way past
+	local mouth = Instance.new("Attachment")
+	mouth.Name = "Muzzle"
+	mouth.CFrame = CFrame.new(V3(0, 1, -9.8) * s) * CFrame.Angles(math.rad(-24), 0, 0)
+	mouth.Parent = root
+	local breath = Instance.new("ParticleEmitter")
+	breath.Name = "Breath"
+	breath.Enabled = false
+	breath.Texture = "rbxasset://textures/particles/fire_main.dds"
+	breath.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, rgb(255, 245, 190)), ColorSequenceKeypoint.new(0.35, look.Trim), ColorSequenceKeypoint.new(1, rgb(90, 20, 10)) })
+	breath.LightEmission = 0.85
+	breath.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.2 * s), NumberSequenceKeypoint.new(1, 6 * s) })
+	breath.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(0.7, 0.4), NumberSequenceKeypoint.new(1, 1) })
+	breath.Lifetime = NumberRange.new(0.45, 0.7)
+	breath.Rate = 90
+	breath.Rotation = NumberRange.new(0, 360)
+	breath.RotSpeed = NumberRange.new(-120, 120)
+	breath.EmissionDirection = Enum.NormalId.Front
+	breath.Parent = mouth
+	if look.Fire then
+		local fire = Instance.new("Fire")
+		fire.Size = look.Fire * s * 0.5
+		fire.Heat = 6
+		fire.Parent = head
+	end
+end
+
+local AIR_BUILDERS: { [string]: { Size: Vector3, Build: (Model, BasePart, number, AirLook) -> () } } = {
+	Copter = { Size = V3(2.6, 2.4, 4), Build = buildCopter },
+	Balloon = { Size = V3(2.4, 2, 2.4), Build = buildBalloon },
+	Plane = { Size = V3(2, 2, 7), Build = buildPlane },
+	Airship = { Size = V3(6, 6, 18), Build = buildAirship },
+	Carrier = { Size = V3(14, 4, 34), Build = buildCarrier },
+	Dragon = { Size = V3(2.6, 2.4, 6), Build = buildDragon },
+}
+
+local function buildFlyer(kind: Config.GnomeKind, at: Vector3, facing: Vector3): (Model, BasePart)
+	local base = Config.GnomeBase(kind)
+	local builder = AIR_BUILDERS[base] or AIR_BUILDERS.Copter
+	local look = AIR_LOOKS[kind.Id] or AIR_LOOKS.Gyro
+	local s = kind.Scale
+	local model = Instance.new("Model")
+	model.Name = kind.Name
+	local pos = Vector3.new(at.X, GROUND_Y + (kind.Flies or 14), at.Z)
+	local dir = flat(facing)
+	local root = airRoot(model, builder.Size * s, CFrame.lookAt(pos, pos + (if dir.Magnitude > 0.1 then dir else -Vector3.zAxis)))
+	builder.Build(model, root, s, look)
+	if look.Crown and base ~= "Dragon" then
+		-- An ace flies a streamer from each wingtip
+		for _, x in { -5.6, 5.6 } do
+			airPart(model, root, root, V3(0.12, 0.5, 4) * s, CFrame.new(x * s, -0.7 * s, 2.4 * s), GOLD, Enum.Material.Neon)
+		end
+	end
+	if kind.Tint then
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") and d ~= root and d.Material ~= Enum.Material.Neon and d.Material ~= Enum.Material.Glass then
+				d.Color = d.Color:Lerp(kind.Tint, 0.78)
+				if kind.TintMaterial then
+					d.Material = kind.TintMaterial
+				end
+			end
+		end
+		if kind.Sparkle then
+			local sparkles = Instance.new("Sparkles")
+			sparkles.SparkleColor = kind.Tint
+			sparkles.Parent = root
+		end
+	end
+	model:SetAttribute("Gnome", base)
+	model:SetAttribute("GnomeKind", kind.Id)
+	model:SetAttribute("Action", "")
+	CollectionService:AddTag(model, "Gnome")
+	return model, root
+end
+
 local function healthBar(root: BasePart, kind: Config.GnomeKind): (Frame, TextLabel)
-	local big = Config.GnomeBase(kind) == "Tank"
+	local air = if kind.Flies then AIR_SIZE[Config.GnomeBase(kind)] else nil
+	local big = Config.GnomeBase(kind) == "Tank" or (air ~= nil and air.Radius >= 8)
 	local billboard = Instance.new("BillboardGui")
 	billboard.Size = UDim2.fromOffset(if kind.Boss then 260 elseif big then 110 else 60, 22)
-	billboard.StudsOffset = Vector3.new(0, if big then 7 * kind.Scale else 3.6 * kind.Scale, 0)
+	billboard.StudsOffset = Vector3.new(0, if air then air.Top * kind.Scale elseif big then 7 * kind.Scale else 3.6 * kind.Scale, 0)
 	billboard.MaxDistance = if kind.Boss then 400 else 150
 	billboard.AlwaysOnTop = true
 	billboard.Adornee = root
@@ -932,6 +1490,15 @@ end
 -- ── Movement ─────────────────────────────────────────────────────────────
 
 local function moveTo(g: Gnome, goal: Vector3)
+	local fly = g.Fly
+	if fly then
+		fly.Goal = goal + (if g.Fleeing then Vector3.zero else fly.Offset)
+		fly.Face = nil
+		return
+	elseif g.Clip then
+		g.Humanoid:MoveTo(goal) -- nothing is in its way
+		return
+	end
 	local now = os.clock()
 	local stale = g.Path == nil
 		or g.PathGoal == nil
@@ -978,15 +1545,183 @@ local function moveTo(g: Gnome, goal: Vector3)
 end
 
 local function stop(g: Gnome)
+	local fly = g.Fly
+	if fly then
+		fly.Goal = g.Root.Position
+		return
+	end
 	g.Humanoid:MoveTo(g.Root.Position)
 end
 
 local function face(g: Gnome, target: Vector3)
+	local fly = g.Fly
+	if fly then
+		fly.Face = target
+		return
+	end
 	local pos = g.Root.Position
 	local look = flat(target - pos)
 	if look.Magnitude > 0.1 then
 		g.Root.CFrame = CFrame.lookAt(pos, pos + look)
 	end
+end
+
+-- ── Flying ───────────────────────────────────────────────────────────────
+
+local function setBreath(g: Gnome, on: boolean)
+	local fly = g.Fly
+	if fly and fly.Breath and fly.Breath.Enabled ~= on then
+		fly.Breath.Enabled = on
+	end
+end
+
+-- Hangs a freshly built flyer from its constraints
+local function takeOff(g: Gnome, raid: Raid)
+	local kind, root = g.Kind, g.Root
+	local base = Config.GnomeBase(kind)
+	local plane = base == "Plane" or base == "Dragon"
+	local heavy = base == "Airship" or base == "Carrier"
+	local at = Instance.new("Attachment")
+	at.Name = "FlyAt"
+	at.Parent = root
+	local mover = Instance.new("LinearVelocity")
+	mover.Attachment0 = at
+	mover.RelativeTo = Enum.ActuatorRelativeTo.World
+	mover.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+	mover.MaxForce = math.huge
+	mover.VectorVelocity = Vector3.zero
+	mover.Parent = root
+	local gyro = Instance.new("AlignOrientation")
+	gyro.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	gyro.Attachment0 = at
+	gyro.MaxTorque = math.huge
+	gyro.Responsiveness = if heavy then 4 elseif plane then 18 else 10
+	gyro.CFrame = root.CFrame.Rotation
+	gyro.Parent = root
+	local heading = flat(root.CFrame.LookVector)
+	local breath = root:FindFirstChild("Breath", true)
+	g.Fly = {
+		Plane = plane,
+		Alt = (kind.Flies or 14) + (if heavy then 0 else raid.Rng:NextNumber(-1.5, 1.5)),
+		Goal = root.Position + heading * 40,
+		Offset = if plane or kind.Steals > 0
+			then Vector3.zero
+			else CFrame.Angles(0, raid.Rng:NextNumber(0, math.pi * 2), 0):VectorToWorldSpace(Vector3.xAxis) * bodyRadius(kind) * raid.Rng:NextNumber(0.8, 2.6),
+		Face = nil,
+		Heading = if heading.Magnitude > 0.1 then heading.Unit else -Vector3.zAxis,
+		Vel = Vector3.zero,
+		Bank = 0,
+		Turn = kind.Speed / (if base == "Dragon" then 15 else 20), -- rad/s: the turning circle is 15-20 studs
+		Accel = if heavy then 0.8 else 2.5,
+		Tilt = if base == "Copter" then 0.28 else 0,
+		Bob = if heavy then 0.25 elseif plane then 0.4 else 0.7,
+		Seed = raid.Rng:NextNumber(0, 100),
+		Mover = mover,
+		Gyro = gyro,
+		Phase = "In",
+		PhaseUntil = os.clock() + 20,
+		Turret = nil,
+		Slot = nil,
+		Picked = false,
+		Breath = if breath and breath:IsA("ParticleEmitter") then breath else nil,
+	}
+end
+
+-- Every frame: steer toward the goal. Planes and dragons never stop and can
+-- only turn so fast; everything else drifts over and holds station.
+local function flyLoop(raid: Raid, g: Gnome)
+	local fly = g.Fly :: Fly
+	local root = g.Root
+	while g.Alive and raid.Running and g.Model.Parent do
+		local dt = RunService.Heartbeat:Wait()
+		if not g.Alive or not g.Model.Parent then
+			break
+		end
+		local now = os.clock()
+		local pos = root.Position
+		local speed = g.Kind.Speed
+			* (if g.Fleeing and #g.Carrying > 0 then 0.85 else 1)
+			* (if now < g.ChillUntil then g.ChillFactor else 1)
+		local alt = GROUND_Y + fly.Alt + math.sin(now * 1.3 + fly.Seed) * fly.Bob
+		local climb = math.clamp((alt - pos.Y) * 2, -14, 14)
+		local to = flat(fly.Goal - pos)
+		if fly.Plane then
+			local want = if to.Magnitude > 1 then to.Unit else fly.Heading
+			local angle = math.acos(math.clamp(fly.Heading:Dot(want), -1, 1))
+			local sign = if fly.Heading:Cross(want).Y >= 0 then 1 else -1
+			local step = math.min(angle, fly.Turn * dt)
+			fly.Heading = flat(CFrame.Angles(0, sign * step, 0):VectorToWorldSpace(fly.Heading)).Unit
+			fly.Bank += (sign * math.min(angle * 1.5, 0.8) - fly.Bank) * math.min(dt * 4, 1)
+			fly.Vel = fly.Heading * speed
+			fly.Mover.VectorVelocity = fly.Vel + Vector3.new(0, climb, 0)
+			fly.Gyro.CFrame = CFrame.lookAt(Vector3.zero, fly.Heading) * CFrame.Angles(climb * 0.012, 0, fly.Bank)
+		else
+			local dist = to.Magnitude
+			local want = if dist > 0.3 then to.Unit * math.min(speed, dist * 1.8) else Vector3.zero
+			fly.Vel = fly.Vel:Lerp(want, math.min(dt * fly.Accel, 1))
+			local look = if fly.Face then flat(fly.Face - pos) elseif fly.Vel.Magnitude > 1.5 then fly.Vel else Vector3.zero
+			if look.Magnitude > 0.5 then
+				fly.Heading = look.Unit
+			end
+			local lean = math.clamp(fly.Vel:Dot(fly.Heading) / math.max(g.Kind.Speed, 1), -1, 1)
+			local sway = math.sin(now * 0.9 + fly.Seed) * 0.03
+			fly.Mover.VectorVelocity = fly.Vel + Vector3.new(0, climb, 0)
+			fly.Gyro.CFrame = CFrame.lookAt(Vector3.zero, fly.Heading) * CFrame.Angles(-lean * fly.Tilt + sway, 0, sway)
+		end
+	end
+end
+
+-- Shot down: it goes in burning, and the wreck lands on whatever is underneath
+local function crash(raid: Raid, g: Gnome)
+	local fly = g.Fly :: Fly
+	local model, root = g.Model, g.Root
+	local base = Config.GnomeBase(g.Kind)
+	local big = base == "Airship" or base == "Carrier" or g.Kind.Boss == true
+	local radius = bodyRadius(g.Kind)
+	model:SetAttribute("Gnome", nil) -- nothing left to aim at
+	setBreath(g, false)
+	local bar = g.Bar:FindFirstAncestorOfClass("BillboardGui")
+	if bar then
+		bar:Destroy()
+	end
+	local sink = if big then 8 else 24
+	local forward = fly.Heading * (if fly.Plane then g.Kind.Speed * 0.7 else fly.Vel.Magnitude * 0.5)
+	fly.Mover.VectorVelocity = forward + Vector3.new(0, -sink, 0)
+	fly.Gyro.Responsiveness = if big then 1.5 else 5
+	fly.Gyro.CFrame = CFrame.lookAt(Vector3.zero, fly.Heading) * CFrame.Angles(if big then -0.3 else -0.95, 0, raid.Rng:NextNumber(-0.9, 0.9) * (if big then 0.4 else 1))
+	local fire = Instance.new("Fire")
+	fire.Size = math.clamp(radius * 2.5, 5, 30)
+	fire.Heat = 18
+	fire.Parent = root
+	local smoke = Instance.new("Smoke")
+	smoke.Size = math.clamp(radius * 1.5, 3, 25)
+	smoke.Color = rgb(40, 40, 40)
+	smoke.Opacity = 0.5
+	smoke.RiseVelocity = 8
+	smoke.Parent = root
+	local time = math.max((root.Position.Y - GROUND_Y - math.min(radius * 0.3, 3)) / sink, 0.25)
+	if big then
+		-- It cooks off all the way down
+		for i = 1, math.floor(time / 0.4) do
+			task.delay(i * 0.4, function()
+				if model.Parent and raid.Running then
+					local off = Vector3.new(raid.Rng:NextNumber(-1, 1), raid.Rng:NextNumber(-0.3, 0.3), raid.Rng:NextNumber(-1, 1)) * radius * 0.7
+					raid.Hooks.Fx("Boom", root.Position + off, radius * 0.45)
+				end
+			end)
+		end
+	end
+	task.delay(time, function()
+		if not model.Parent then
+			return
+		end
+		local at = Vector3.new(root.Position.X, GROUND_Y, root.Position.Z)
+		model:Destroy()
+		if raid.Running then
+			raid.Hooks.Fx("Boom", at, radius * 1.5 + 4)
+			GnomeService.DamageArea(raid, at, radius + 3, g.MaxHealth * 0.25)
+		end
+	end)
 end
 
 -- ── GPUs ─────────────────────────────────────────────────────────────────
@@ -1001,6 +1736,9 @@ local function attachCarry(g: Gnome, gpuId: string)
 	local s = g.Kind.Scale
 	local index = #g.CarryParts / 2
 	local offset = CFrame.new(0, (0.5 + index * 0.4) * s, 1.45 * s) * CFrame.Angles(math.rad(-20), 0, 0)
+	if g.Fly then
+		offset = CFrame.new(0, -(5.9 + index * 0.45) * s, -1.5 * s) -- swinging on the hook
+	end
 	local p = part(g.Model, g.Root, Vector3.new(1.3, 0.35, 1) * s, offset, Color3.fromRGB(38, 40, 46))
 	local strip = part(g.Model, g.Root, Vector3.new(1.1, 0.12, 0.05) * s, offset * CFrame.new(0, 0.1 * s, 0.52 * s), if gpu then gpu.Color else Color3.new(1, 1, 1))
 	strip.Material = Enum.Material.Neon
@@ -1182,7 +1920,7 @@ local function setBoss(raid: Raid, g: Gnome?)
 	set("BossHealth", if g then math.clamp(g.Health / g.MaxHealth, 0, 1) else 0)
 end
 
-local function remove(raid: Raid, g: Gnome)
+local function remove(raid: Raid, g: Gnome, keepModel: boolean?)
 	if not g.Alive then
 		return
 	end
@@ -1193,12 +1931,17 @@ local function remove(raid: Raid, g: Gnome)
 	g.Alive = false
 	raid.Gnomes[g.Model] = nil
 	raid.Count -= 1
-	g.Model:Destroy()
+	if not keepModel then
+		g.Model:Destroy()
+	end
 	raid.Hooks.Set("GnomesLeft", raid.Count + raid.Spawning)
 end
 
 -- Kinds that die with a shriek instead of a squeak
-local DEMONS: { [string]: boolean } = { Imp = true, Grasper = true, Cultist = true, Fiend = true, Archdemon = true }
+local DEMONS: { [string]: boolean } = {
+	Imp = true, Grasper = true, Cultist = true, Fiend = true, Archdemon = true,
+	Lantern = true, Drake = true, Wyrm = true, Ark = true,
+}
 
 local function kill(raid: Raid, g: Gnome)
 	if not g.Alive then
@@ -1208,7 +1951,7 @@ local function kill(raid: Raid, g: Gnome)
 		"Poof",
 		g.Root.Position,
 		g.Bounty,
-		Config.GnomeBase(g.Kind) == "Tank" or g.Kind.Boss == true,
+		bodyRadius(g.Kind) >= 5 or g.Kind.Boss == true,
 		if g.Kind.Boss then "Boss" elseif DEMONS[g.Kind.Id] then "Demon" else nil
 	)
 	raid.Hooks.AddCash(math.floor(g.Bounty * raid.BountyScale))
@@ -1218,7 +1961,12 @@ local function kill(raid: Raid, g: Gnome)
 		raid.Hooks.Notify(`{g.Kind.Name} HAS FALLEN!  +{Format.Money(g.Bounty)}`, "good")
 	end
 	returnGpus(raid, g, true)
-	remove(raid, g)
+	if g.Fly then
+		remove(raid, g, true)
+		crash(raid, g)
+	else
+		remove(raid, g)
+	end
 end
 
 local function startFlee(raid: Raid, g: Gnome)
@@ -1236,9 +1984,10 @@ local function startFlee(raid: Raid, g: Gnome)
 	end
 	g.FleeGoal = c + dir.Unit * (R.EscapeRadius + 40)
 	g.Path = nil
-	if #g.Carrying > 0 then
+	if #g.Carrying > 0 and not g.Fly then
 		g.Humanoid.WalkSpeed = g.Kind.Speed * 0.85
 	end
+	setBreath(g, false)
 end
 
 local function escape(raid: Raid, g: Gnome)
@@ -1418,9 +2167,10 @@ end
 local function fireShell(raid: Raid, g: Gnome, target: Vector3, slot: string?)
 	local muzzle = g.Model:FindFirstChild("Muzzle", true) :: Attachment?
 	local from = if muzzle then muzzle.WorldPosition else g.Root.Position
-	local flight = 1.1 + (target - from).Magnitude / 80
+	local air = g.Fly ~= nil
+	local flight = if air then 0.9 + (target - from).Magnitude / 60 else 1.1 + (target - from).Magnitude / 80
 	local splash = g.Kind.Splash or R.ShellSplash
-	raid.Hooks.Fx("Shell", from, target, flight, splash)
+	raid.Hooks.Fx(if air then "Bomb" else "Shell", from, target, flight, splash) -- from the air it drops, it isn't lobbed
 	g.Model:SetAttribute("ShotAt", os.clock())
 	local damage = g.Kind.ShotDamage or 30
 	task.delay(flight, function()
@@ -1438,7 +2188,7 @@ local function fireShell(raid: Raid, g: Gnome, target: Vector3, slot: string?)
 			if rack and rack.Net == 2 then
 				rack.Net = 1
 				raid.Hooks.RacksChanged(slot)
-				raid.Hooks.Notify("A gnome tank blew a rack's uplink out! Plug it back in.", "bad")
+				raid.Hooks.Notify(`A {g.Kind.Name} blew a rack's uplink out! Plug it back in.`, "bad")
 			end
 		end
 	end)
@@ -1541,8 +2291,213 @@ end
 
 local deploy: (raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number, near: Vector3?, summoned: boolean?) -> ()
 local waveKind: (kind: Config.GnomeKind, wave: Config.Wave, d: Config.Difficulty) -> Config.GnomeKind
+local spawnGnome: (raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number) -> Gnome
 
--- A boss keeps calling reinforcements up through the floor around it
+-- ── Air brains ───────────────────────────────────────────────────────────
+-- Gyrocopters hover and shoot like soldiers, airships hover and shell like
+-- tanks and balloons steal like thieves: those reuse the brains above, with
+-- moveTo, stop and face steering the aircraft. Planes and dragons can't stop,
+-- so they make runs: in over a target, out the far side, round again.
+
+-- Breaks off a run
+local function peelOff(raid: Raid, g: Gnome, fly: Fly)
+	local dir = CFrame.Angles(0, raid.Rng:NextNumber(-0.7, 0.7), 0):VectorToWorldSpace(fly.Heading)
+	local c = center(raid)
+	local goal = g.Root.Position + dir * raid.Rng:NextNumber(80, 115)
+	local out = flat(goal - c)
+	if out.Magnitude > R.SpawnRadius * 0.8 then
+		goal = c + out.Unit * R.SpawnRadius * 0.8 -- not so far out that it's lost in the fog
+	end
+	fly.Goal = goal
+	fly.Phase = "Out"
+	fly.PhaseUntil = os.clock() + 100 / math.max(g.Kind.Speed, 1) + 1.5
+	fly.Picked = false
+	fly.Turret = nil
+	fly.Slot = nil
+	setBreath(g, false)
+end
+
+-- What this run is aimed at: a turret, a cabled rack (bombers) or a player.
+-- Chosen once per run; nil if there is nothing left to go for.
+local function runTarget(raid: Raid, g: Gnome, fly: Fly, wantRack: boolean): Vector3?
+	local pos = g.Root.Position
+	if not fly.Picked then
+		fly.Picked = true
+		local roll = raid.Rng:NextNumber()
+		if roll < 0.35 then
+			fly.Turret = nearestTurret(raid, pos, 400)
+		elseif wantRack and roll < 0.7 then
+			fly.Slot = pickRack(raid, g, true)
+		end
+	end
+	local turret = fly.Turret
+	if turret and not turret.Disabled then
+		return turret.Position
+	end
+	fly.Turret = nil
+	local slot = fly.Slot
+	local rack = if slot then raid.Hooks.GetRacks()[slot] else nil
+	if slot and rack and rack.Net == 2 then
+		return rackPosition(raid, slot)
+	end
+	fly.Slot = nil
+	local root = ownerRoot(raid, pos)
+	if root then
+		return root.Position
+	end
+	fly.Turret = nearestTurret(raid, pos, 400)
+	return if fly.Turret then fly.Turret.Position else nil
+end
+
+-- Dragon fire: everyone and every turret inside the cone ahead of it
+local function breathe(raid: Raid, g: Gnome, fly: Fly, range: number)
+	local mouth = g.Root.Position
+	local cosCone = math.cos(math.rad((g.Kind.Breath or 20) + 6))
+	local damage = g.Kind.ShotDamage or 0
+	local function inFire(at: Vector3): boolean
+		local off = flat(at - mouth)
+		return off.Magnitude <= range and (off.Magnitude < 4 or off.Unit:Dot(fly.Heading) >= cosCone)
+	end
+	for _, root in targetRoots(raid) do
+		local humanoid = (root.Parent :: Instance):FindFirstChildOfClass("Humanoid")
+		if humanoid and inFire(root.Position) then
+			hurtPlayer(raid, humanoid, damage)
+		end
+	end
+	for _, t in raid.Hooks.GetTurrets() do
+		if not t.Disabled and inFire(t.Position) then
+			raid.Hooks.DamageTurret(t, damage * TURRET_DAMAGE_MULT * 0.5 * difficulty(raid).EnemyDamage)
+		end
+	end
+	g.Model:SetAttribute("ShotAt", os.clock())
+end
+
+-- Returns the run's target, how far off it is and how squarely it is ahead;
+-- nil while the plane is still coming back round
+local function flyRun(raid: Raid, g: Gnome, fly: Fly, wantRack: boolean): (Vector3?, number, number)
+	local now = os.clock()
+	local pos = g.Root.Position
+	if fly.Phase == "Out" then
+		if now >= fly.PhaseUntil or flatDist(pos, fly.Goal) < 22 then
+			fly.Phase = "In"
+			fly.PhaseUntil = now + 14
+		end
+		return nil, 0, 0
+	end
+	local target = runTarget(raid, g, fly, wantRack)
+	local goal = target or center(raid)
+	fly.Goal = goal
+	local to = flat(goal - pos)
+	local dist = to.Magnitude
+	local ahead = if dist > 0.5 then fly.Heading:Dot(to.Unit) else 1
+	if not target then
+		-- nobody home: it circles
+		if dist < 15 or now >= fly.PhaseUntil then
+			peelOff(raid, g, fly)
+		end
+		return nil, 0, 0
+	end
+	return target, dist, ahead
+end
+
+local function strafeThink(raid: Raid, g: Gnome)
+	local fly = g.Fly :: Fly
+	local now = os.clock()
+	local target, dist, ahead = flyRun(raid, g, fly, false)
+	if not target then
+		setBreath(g, false)
+		return
+	end
+	local range = g.Kind.ShotRange or 60
+	local interval = g.Kind.ShotInterval or 0.3
+	local firing = dist <= range and ahead > 0.93
+	if g.Kind.Breath then
+		setBreath(g, firing)
+		if firing and now >= g.NextShot then
+			g.NextShot = now + interval
+			breathe(raid, g, fly, range)
+		end
+	elseif firing and now >= g.NextShot then
+		g.NextShot = now + math.max(interval, 0.18)
+		-- guns faster than it thinks get their extra rounds off in the same burst
+		for _ = 1, math.clamp(math.floor(0.2 / interval + 0.5), 1, 3) do
+			local root = ownerRoot(raid, g.Root.Position)
+			if fly.Turret then
+				shootTurret(raid, g, fly.Turret)
+			elseif root then
+				shootOwner(raid, g, root)
+			end
+		end
+	end
+	if dist < 10 or (ahead < 0 and dist < range) or now >= fly.PhaseUntil then
+		peelOff(raid, g, fly)
+	end
+end
+
+local function bomberThink(raid: Raid, g: Gnome)
+	local fly = g.Fly :: Fly
+	local now = os.clock()
+	local target, dist, ahead = flyRun(raid, g, fly, true)
+	if not target then
+		return
+	end
+	if dist < g.Kind.Speed * 0.45 + 3 and ahead > 0.3 and now >= g.NextShot then
+		g.NextShot = now + (g.Kind.ShotInterval or 1)
+		fireShell(raid, g, Vector3.new(target.X, GROUND_Y, target.Z), fly.Slot)
+		peelOff(raid, g, fly)
+	elseif dist < 8 or (ahead < 0 and dist < 40) or now >= fly.PhaseUntil then
+		peelOff(raid, g, fly)
+	end
+end
+
+-- Something on the ground arrives from `g`, under a parachute
+local function paradrop(raid: Raid, g: Gnome, id: string, summoned: boolean)
+	local kind: Config.GnomeKind? = nil
+	for _, k in Config.GnomeKinds do
+		if k.Id == id then
+			kind = k
+		end
+	end
+	if not kind or raid.Count + raid.Spawning >= R.MaxAlive + Config.Boss.MaxSummoned then
+		return
+	end
+	if raid.Wave then
+		kind = waveKind(kind, raid.Wave, difficulty(raid))
+	end
+	local from = g.Root.Position
+	local a = raid.Rng:NextNumber(0, math.pi * 2)
+	local r = raid.Rng:NextNumber(1, 4) * math.max(kind.Scale, 1)
+	local t = spawnGnome(raid, kind, from + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r), Config.ComputePower(raid.Hooks.GetRacks()))
+	t.Summoned = summoned
+	t.Bounty = math.floor(t.Bounty * Config.Air.DropBounty)
+	raid.Hooks.Set("GnomesLeft", raid.Count + raid.Spawning)
+	local height = from.Y - bodyRadius(g.Kind) * 0.4 - t.Root.Position.Y
+	if height < 3 then
+		return
+	end
+	t.Model:PivotTo(t.Model:GetPivot() + Vector3.new(0, height, 0))
+	local s = kind.Scale
+	local canopy = ellipsoid(t.Model, t.Root, Vector3.new(4.5, 2.4, 4.5) * s, CFrame.new(0, 4.2 * s, 0), rgb(235, 235, 225))
+	canopy.Material = Enum.Material.Fabric
+	local at = Instance.new("Attachment")
+	at.Parent = t.Root
+	local chute = Instance.new("LinearVelocity")
+	chute.Attachment0 = at
+	chute.RelativeTo = Enum.ActuatorRelativeTo.World
+	chute.VelocityConstraintMode = Enum.VelocityConstraintMode.Line
+	chute.LineDirection = -Vector3.yAxis
+	chute.LineVelocity = 13
+	chute.MaxForce = math.huge
+	chute.Parent = t.Root
+	task.delay(math.max(height - 1.5, 0) / 13, function()
+		chute:Destroy()
+		at:Destroy()
+		canopy:Destroy()
+	end)
+end
+
+-- A boss keeps calling reinforcements: up through the floor around it, or,
+-- from a boss that flies, off its deck and out of its hold
 local function summon(raid: Raid, g: Gnome)
 	local kind: Config.GnomeKind? = nil
 	for _, k in Config.GnomeKinds do
@@ -1553,6 +2508,7 @@ local function summon(raid: Raid, g: Gnome)
 	if not kind then
 		return
 	end
+	local base = kind
 	if raid.Wave then
 		kind = waveKind(kind, raid.Wave, difficulty(raid))
 	end
@@ -1563,14 +2519,25 @@ local function summon(raid: Raid, g: Gnome)
 		end
 	end
 	local compute = Config.ComputePower(raid.Hooks.GetRacks())
-	for _ = 1, Config.Boss.SummonCount do
+	for i = 1, Config.Boss.SummonCount do
 		if alive >= Config.Boss.MaxSummoned or raid.Count + raid.Spawning >= R.MaxAlive + Config.Boss.MaxSummoned then
 			return
 		end
 		alive += 1
-		raid.Spawning += 1
 		raid.Hooks.Fx("Summon", g.Root.Position)
-		deploy(raid, kind, g.Root.Position, compute, g.Root.Position, true)
+		if kind.Flies then
+			-- launched: one off each side
+			local side = g.Root.CFrame.RightVector * (if i % 2 == 1 then 1 else -1) * (bodyRadius(g.Kind) * 0.5 + 3)
+			local wing = spawnGnome(raid, kind, g.Root.Position + side, compute)
+			wing.Summoned = true
+			wing.Bounty = math.floor(wing.Bounty * 0.25)
+			raid.Hooks.Set("GnomesLeft", raid.Count + raid.Spawning)
+		elseif g.Fly then
+			paradrop(raid, g, base.Id, true)
+		else
+			raid.Spawning += 1
+			deploy(raid, kind, g.Root.Position, compute, g.Root.Position, true)
+		end
 	end
 end
 
@@ -1591,8 +2558,8 @@ local function runGnome(raid: Raid, g: Gnome)
 		local speed = g.Kind.Speed
 			* (if g.Fleeing and #g.Carrying > 0 then 0.85 else 1)
 			* (if now < g.ChillUntil then g.ChillFactor else 1)
-		if math.abs(g.Humanoid.WalkSpeed - speed) > 0.01 then
-			g.Humanoid.WalkSpeed = speed
+		if not g.Fly and math.abs(g.Humanoid.WalkSpeed - speed) > 0.01 then
+			g.Humanoid.WalkSpeed = speed -- flyers read the same numbers in flyLoop
 		end
 		local wave = raid.Wave
 		if not g.Fleeing and now - g.Born > R.Lifetime * (if wave and not g.Kind.Boss then wave.Lifetime or 1 else 1) then
@@ -1601,7 +2568,7 @@ local function runGnome(raid: Raid, g: Gnome)
 		if g.Kind.Blink and not g.Latch and now >= g.NextBlink and now >= g.StunUntil then
 			-- Glitch wave: it skips a few studs along the way it was heading
 			g.NextBlink = now + raid.Rng:NextNumber(2, 4.5)
-			local dir = flat(g.Humanoid.MoveDirection)
+			local dir = if g.Fly then flat(g.Fly.Vel) else flat(g.Humanoid.MoveDirection)
 			if dir.Magnitude > 0.1 then
 				local from = g.Root.Position
 				g.Root.CFrame += dir.Unit * g.Kind.Blink
@@ -1611,6 +2578,13 @@ local function runGnome(raid: Raid, g: Gnome)
 		if g.Kind.Summons and not g.Fleeing and now >= g.NextSummon then
 			g.NextSummon = now + Config.Boss.SummonEvery
 			summon(raid, g)
+		end
+		local drops = g.Kind.Drops
+		if drops and g.Fly and not g.Fleeing and g.Dropped < (g.Kind.DropCount or 0) and now >= g.NextDrop and flatDist(g.Root.Position, center(raid)) < 70 then
+			-- over the racks: out they go
+			g.NextDrop = now + 1.4
+			g.Dropped += 1
+			paradrop(raid, g, drops, false)
 		end
 		local brain = Config.GnomeBrain(g.Kind)
 		if g.Fleeing then
@@ -1628,13 +2602,23 @@ local function runGnome(raid: Raid, g: Gnome)
 			soldierThink(raid, g)
 		elseif brain == "Tank" then
 			tankThink(raid, g)
+		elseif brain == "Strafe" and g.Fly then
+			strafeThink(raid, g)
+		elseif brain == "Bomber" and g.Fly then
+			bomberThink(raid, g)
 		end
 	end
 end
 
-local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number): Gnome
+function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number): Gnome
 	local c = center(raid)
-	local model, root, humanoid = buildGnome(kind, at, c - at)
+	local model: Model, root: BasePart, humanoid: Humanoid
+	if kind.Flies then
+		model, root = buildFlyer(kind, at, c - at)
+		humanoid = nil :: any
+	else
+		model, root, humanoid = buildGnome(kind, at, c - at)
+	end
 	local d = difficulty(raid)
 	local mult = Config.GnomeMultiplier(compute, d)
 	local coop = Config.CoopScale(#raid.Hooks.Targets(), d)
@@ -1646,6 +2630,10 @@ local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compu
 		Model = model,
 		Root = root,
 		Humanoid = humanoid,
+		Fly = nil,
+		Clip = kind.Flies == nil and radius >= Config.Air.Clip,
+		Dropped = 0,
+		NextDrop = 0,
 		Health = kind.Health * mult * coop.Health,
 		MaxHealth = kind.Health * mult * coop.Health,
 		Bounty = math.floor(kind.Bounty * mult * coop.Bounty * d.Bounty),
@@ -1680,6 +2668,12 @@ local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compu
 			WaypointSpacing = 8,
 		},
 	}
+	if g.Clip then
+		setGroup(g, "GnomesBig")
+	end
+	if kind.Flies then
+		takeOff(g, raid)
+	end
 	model.Parent = raid.Folder
 	pcall(function()
 		root:SetNetworkOwner(nil)
@@ -1694,6 +2688,9 @@ local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compu
 		end
 	end
 	task.spawn(runGnome, raid, g)
+	if g.Fly then
+		task.spawn(flyLoop, raid, g)
+	end
 	return g
 end
 
@@ -1745,7 +2742,7 @@ end
 -- Always settles one count of raid.Spawning.
 function deploy(raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number, near: Vector3?, summoned: boolean?)
 	local set = raid.Hooks.Set
-	local spot = if kind.Burrow or near then burrowSpot(raid, kind, near) else nil
+	local spot = if (kind.Burrow or near) and not kind.Flies then burrowSpot(raid, kind, near) else nil
 	if not spot then
 		raid.Spawning -= 1
 		if near then
@@ -1781,10 +2778,12 @@ function waveKind(kind: Config.GnomeKind, wave: Config.Wave, d: Config.Difficult
 	k.Health *= 1 + ((wave.Health or 1) - 1) * (if (wave.Health or 1) > 1 then d.WaveHealth else 1)
 	k.Speed *= wave.Speed or 1
 	k.Bounty = math.max(math.floor(k.Bounty * (wave.Bounty or 1)), 1)
-	if not kind.Boss then
+	if kind.Flies and not kind.Boss then
+		k.Scale *= math.clamp(wave.Scale or 1, 0.6, 1.25) -- there is a ceiling
+	elseif not kind.Boss then
 		k.Scale *= wave.Scale or 1 -- bosses are already as big as the room allows
 	end
-	if wave.AllBurrow then
+	if wave.AllBurrow and not kind.Flies then
 		k.Burrow = true
 	end
 	k.Blink = wave.Blink
@@ -1794,23 +2793,17 @@ function waveKind(kind: Config.GnomeKind, wave: Config.Wave, d: Config.Difficult
 	return k
 end
 
-local function compose(raid: Raid, compute: number, budgetMult: number): { Config.GnomeKind }
-	local budget = math.max(math.floor(Config.RaidBudget(compute) * budgetMult), 1)
-	local maxAlive = math.floor(R.MaxAlive * math.clamp(budgetMult, 1, 1.75))
-	local unlocked = {}
-	local totalWeight = 0
-	for _, kind in Config.GnomeKinds do
-		if compute >= kind.UnlockCompute and not kind.Boss then
-			table.insert(unlocked, kind)
-		end
-	end
+-- Spends `budget` on the newest `keep` of these kinds, by weight
+local function draw(raid: Raid, kinds: { Config.GnomeKind }, keep: number, budget: number, max: number): { Config.GnomeKind }
+	local unlocked = table.clone(kinds)
 	table.sort(unlocked, function(a, b)
 		return a.UnlockCompute < b.UnlockCompute
 	end)
 	-- Only the newest few kinds turn up: the old guard retires as worse things arrive
-	while #unlocked > Config.RaidKinds do
+	while #unlocked > keep do
 		table.remove(unlocked, 1)
 	end
+	local totalWeight = 0
 	local cheapest = math.huge
 	for _, kind in unlocked do
 		totalWeight += kind.Weight
@@ -1818,7 +2811,7 @@ local function compose(raid: Raid, compute: number, budgetMult: number): { Confi
 	end
 	local list = {}
 	local guard = 0
-	while budget > 0 and #list < maxAlive and guard < 500 do
+	while #unlocked > 0 and budget > 0 and #list < max and guard < 500 do
 		guard += 1
 		local pick = raid.Rng:NextNumber(0, totalWeight)
 		local chosen = unlocked[1]
@@ -1836,6 +2829,26 @@ local function compose(raid: Raid, compute: number, budgetMult: number): { Confi
 			break
 		end
 	end
+	return list
+end
+
+-- The column on the ground plus, once anything that flies has noticed you,
+-- an air wing paid for out of the same budget
+local function compose(raid: Raid, compute: number, budgetMult: number, airShare: number): { Config.GnomeKind }
+	local budget = math.max(math.floor(Config.RaidBudget(compute) * budgetMult), 1)
+	local maxAlive = math.floor(R.MaxAlive * math.clamp(budgetMult, 1, 1.75))
+	local ground, air = {}, {}
+	for _, kind in Config.GnomeKinds do
+		if compute >= kind.UnlockCompute and not kind.Boss then
+			table.insert(if kind.Flies then air else ground, kind)
+		end
+	end
+	local share = if #air > 0 then math.clamp(airShare, 0, 1) else 0
+	local wing = draw(raid, air, Config.Air.Kinds, math.floor(budget * share), math.max(Config.Air.MaxAlive, math.floor(maxAlive * 0.6 * share)))
+	local list = draw(raid, ground, Config.RaidKinds, budget - math.floor(budget * share), maxAlive - #wing)
+	for _, kind in wing do
+		table.insert(list, kind)
+	end
 	-- Big units lead the column
 	table.sort(list, function(a, b)
 		return a.Cost > b.Cost
@@ -1844,6 +2857,13 @@ local function compose(raid: Raid, compute: number, budgetMult: number): { Confi
 end
 
 local worldWave: Config.Wave? = nil
+
+local firstFlyer = math.huge
+for _, kind in Config.GnomeKinds do
+	if kind.Flies and not kind.Boss then
+		firstFlyer = math.min(firstFlyer, kind.UnlockCompute)
+	end
+end
 
 local function launch(raid: Raid, compute: number)
 	raid.RaidNumber += 1
@@ -1855,10 +2875,13 @@ local function launch(raid: Raid, compute: number)
 	if not wave and raid.RaidNumber >= Config.WaveRules.FirstRaid and raid.Rng:NextNumber() < d.WaveOdds then
 		wave = worldWave -- the same weather on every floor (Easy layers dodge it more often than not)
 	end
+	if wave and wave.AirShare and compute < firstFlyer then
+		wave = nil -- nothing that flies has found this floor yet
+	end
 	raid.Wave = wave
 	raid.Hooks.Set("Wave", if wave then wave.Id else "")
 	local coop = Config.CoopScale(#raid.Hooks.Targets(), d)
-	local list = compose(raid, compute, (if wave then wave.Budget or 1 else 1) * coop.Budget)
+	local list = compose(raid, compute, (if wave then wave.Budget or 1 else 1) * coop.Budget, if wave and wave.AirShare then wave.AirShare else Config.Air.Share)
 	local c = center(raid)
 	local boss: Config.GnomeKind? = nil
 	if raid.RaidNumber % Config.Boss.Every == 0 then
@@ -1914,7 +2937,7 @@ local function launch(raid: Raid, compute: number)
 			local r = R.SpawnRadius + raid.Rng:NextNumber(-8, 8)
 			local at = c + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
 			deploy(raid, kind, at, compute)
-			task.wait(if Config.GnomeBase(kind) == "Tank" then 1.2 else 0.35)
+			task.wait(if bodyRadius(kind) >= 5 then 1.2 else 0.35)
 		end
 	end)
 end
@@ -2154,11 +3177,17 @@ function GnomeService.Chill(g: Gnome, factor: number, seconds: number)
 	end
 end
 
-function GnomeService.DamageArea(raid: Raid, at: Vector3, radius: number, amount: number)
+-- How far from its middle a gnome's body reaches (airships are a lot wider than thieves)
+function GnomeService.BodyRadius(g: Gnome): number
+	return bodyRadius(g.Kind)
+end
+
+-- groundOnly: a slam or a wash of fire along the floor, which nothing flying feels
+function GnomeService.DamageArea(raid: Raid, at: Vector3, radius: number, amount: number, groundOnly: boolean?)
 	local hit = {}
 	for _, g in raid.Gnomes do
-		local reach = radius + (if Config.GnomeBase(g.Kind) == "Tank" then 5 else g.Kind.Scale)
-		if (g.Root.Position - at).Magnitude <= reach then
+		local reach = radius + bodyRadius(g.Kind)
+		if (g.Root.Position - at).Magnitude <= reach and not (groundOnly and g.Fly) then
 			table.insert(hit, g)
 		end
 	end

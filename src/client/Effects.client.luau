@@ -49,6 +49,13 @@ remote.OnClientEvent:Connect(function(kind: string, ...: any)
 		task.delay(flight, function()
 			Sfx.PlayAt("Explosion", target)
 		end)
+	elseif kind == "Bomb" then
+		Fx.Bomb(args[1], args[2], args[3], args[4])
+		local target, flight = args[2], args[3]
+		Sfx.PlayAt("Incoming", target) -- you hear it whistle all the way down
+		task.delay(flight, function()
+			Sfx.PlayAt("Explosion", target)
+		end)
 	elseif kind == "Poof" then
 		Fx.Poof(args[1], args[2], args[3])
 		local voice = args[4]

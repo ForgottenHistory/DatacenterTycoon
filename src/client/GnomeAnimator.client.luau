@@ -5,12 +5,17 @@
 --   Action = "" | "Steal" | "Carry" | "Aim"
 --   ShotAt  = changes on every shot (recoil)
 --   AimAt   = Vector3 the tank's turret tracks
+-- Things that fly have no rig: their propellers and rotors are joints named
+-- Spin (Axis, Rate attributes) and a dragon's wings are joints named Flap
+-- (Side, Amp, Rate), and those are all this script moves on them.
 
 local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local CULL_DISTANCE = 260
+local FLYERS = { Copter = true, Balloon = true, Plane = true, Airship = true, Carrier = true, Dragon = true }
+local Sfx = require(script.Parent:WaitForChild("Sfx")) :: any
 local SMOOTH = 14
 
 type Anim = {
@@ -18,6 +23,8 @@ type Anim = {
 	Kind: string,
 	Root: BasePart?,
 	Joints: { [string]: Motor6D },
+	Moving: { Motor6D }?, -- flyers: every Spin and Flap joint
+	Breath: ParticleEmitter?,
 	Pose: { [string]: CFrame },
 	Phase: number,
 	Move: number,
@@ -30,11 +37,18 @@ local anims: { [Model]: Anim } = {}
 local rng = Random.new()
 
 local function refreshJoints(a: Anim)
+	local moving = if FLYERS[a.Kind] then {} else nil
 	for _, d in a.Model:GetDescendants() do
 		if d:IsA("Motor6D") then
 			a.Joints[d.Name] = d
+			if moving then
+				table.insert(moving, d)
+			end
+		elseif d:IsA("ParticleEmitter") and d.Name == "Breath" then
+			a.Breath = d
 		end
 	end
+	a.Moving = moving
 	a.Root = a.Model.PrimaryPart or a.Model:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
@@ -70,6 +84,7 @@ end
 CollectionService:GetInstanceAddedSignal("Gnome"):Connect(track)
 CollectionService:GetInstanceRemovedSignal("Gnome"):Connect(function(model)
 	anims[model :: Model] = nil
+	Sfx.SetLoop(model, "Flame", false)
 end)
 for _, model in CollectionService:GetTagged("Gnome") do
 	track(model)
@@ -156,6 +171,25 @@ local function animateGnome(a: Anim, dt: number, speed: number, t: number)
 	set(a, "RightShoulder", CFrame.Angles(armR, 0, armRIn + 0.08), alpha)
 end
 
+-- Propellers turn, wings beat, and a dragon breathing fire roars
+local function animateFlyer(a: Anim, t: number)
+	for _, joint in a.Moving or {} do
+		if joint.Name == "Spin" then
+			local axis = joint:GetAttribute("Axis") :: Vector3?
+			local rate = joint:GetAttribute("Rate") :: number?
+			joint.Transform = CFrame.fromAxisAngle(axis or Vector3.yAxis, t * (rate or 30))
+		elseif joint.Name == "Flap" then
+			local side = (joint:GetAttribute("Side") :: number?) or 1
+			local beat = math.sin(t * ((joint:GetAttribute("Rate") :: number?) or 6) + a.Seed)
+			joint.Transform = CFrame.Angles(0, 0, side * (beat * ((joint:GetAttribute("Amp") :: number?) or 0.5) + 0.12))
+		end
+	end
+	local breath = a.Breath
+	if breath then
+		Sfx.SetLoop(a.Model, "Flame", breath.Enabled, (a.Root :: BasePart).Position)
+	end
+end
+
 local function animateTank(a: Anim, dt: number, speed: number, t: number)
 	local root = a.Root :: BasePart
 	local alpha = math.min(dt * SMOOTH, 1)
@@ -190,6 +224,7 @@ RunService.PreSimulation:Connect(function(dt)
 	for model, a in anims do
 		if not model.Parent then
 			anims[model] = nil
+			Sfx.SetLoop(model, "Flame", false)
 			continue
 		end
 		local root = a.Root
@@ -203,7 +238,9 @@ RunService.PreSimulation:Connect(function(dt)
 		local v = root.AssemblyLinearVelocity
 		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
 		a.Recoil = math.max(a.Recoil - dt * 6, 0)
-		if a.Kind == "Tank" then
+		if a.Moving then
+			animateFlyer(a, t)
+		elseif a.Kind == "Tank" then
 			animateTank(a, dt, speed, t)
 		else
 			animateGnome(a, dt, speed, t)
