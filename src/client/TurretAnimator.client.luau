@@ -109,6 +109,16 @@ local function lightning(points: { Vector3 })
 	end
 end
 
+-- Later turrets share a body with an early one but not its voice: { sound, pitch }
+local VOICE: { [string]: { any } } = {
+	PlasmaSentry = { "Plasma", 1.15 },
+	Chrono = { "Chrono", 0.9 },
+	Rail = { "Rail", 1.1 },
+	Mortar = { "Mortar", 1 },
+	LongTom = { "Cannon", 0.7 },
+	Storm = { "Thunder", 1 },
+}
+
 remote.OnClientEvent:Connect(function(kind: string, shots: any)
 	if kind ~= "TurretShots" then
 		return
@@ -128,31 +138,35 @@ remote.OnClientEvent:Connect(function(kind: string, shots: any)
 		if tt then
 			tint = tt.Color
 		end
+		local real = model:GetAttribute("TurretType")
+		local voice = VOICE[real]
 		if turretKind == "Thumper" then
 			Fx.Ring(points[1], points[2].X, tint, 0.45)
 			Fx.Ring(points[1], points[2].X * 0.6, Color3.fromRGB(90, 86, 80), 0.6)
-			Sfx.PlayAt("Explosion", points[1], 0.6)
+			Sfx.PlayAt("Thump", points[1], if real == "Quake" then 0.7 else 1)
 		elseif turretKind == "Orbital" then
 			Fx.Tracer(from, from + Vector3.new(0, 400, 0), tint, 0.35)
 			Fx.Strike(points[1], points[2].X, tint)
-			Sfx.PlayAt("Tesla", from, 0.6)
-			Sfx.PlayAt("Explosion", points[1], 0.7)
+			Sfx.PlayAt("Orbital", points[1], if real == "Judgement" then 0.8 else 1)
 		elseif turretKind == "Tesla" then
 			points[1] = from
 			lightning(points)
-			Sfx.PlayAt("Tesla", from)
+			Sfx.PlayAt(if voice then voice[1] else "Tesla", from, if voice then voice[2] else 1)
 		elseif turretKind == "AntiTank" then
 			Fx.Tracer(from, points[1], Color3.fromRGB(255, 170, 60), 0.4)
 			Fx.Boom(from, 2, Color3.fromRGB(255, 220, 140))
 			Fx.Boom(points[1], 6)
-			Sfx.PlayAt("Cannon", from)
+			Sfx.PlayAt(if voice then voice[1] else "Cannon", from, if voice then voice[2] else 1)
 			Sfx.PlayAt("Explosion", points[1])
 		else
 			Fx.Tracer(from, points[1], Color3.fromRGB(255, 220, 90), 0.1)
-			Sfx.PlayAt("Sentry", from, 0.95 + math.random() * 0.1)
+			Sfx.PlayAt(if voice then voice[1] else "Sentry", from, (if voice then voice[2] else 1) * (0.95 + math.random() * 0.1))
 		end
 	end
 end)
+
+local wasPowered: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local wasFiring: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 RunService.RenderStepped:Connect(function(dt)
 	local camera = Workspace.CurrentCamera
@@ -170,6 +184,18 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 		local base = t.Base
 		local disabled = model:GetAttribute("Disabled") == true
+		-- a cable just went in: it wakes up
+		local powered = model:GetAttribute("Powered") == true
+		if powered and wasPowered[model] == false then
+			Sfx.PlayAt("TurretOn", model:GetPivot().Position)
+		end
+		wasPowered[model] = powered
+		-- the solar lance opens with a searing burst over its roar
+		local firing = model:GetAttribute("Firing") == true and not disabled
+		if firing and not wasFiring[model] and model:GetAttribute("TurretType") == "Solar" then
+			Sfx.PlayAt("Beam", model:GetPivot().Position)
+		end
+		wasFiring[model] = firing
 		if t.Kind == "Flamer" and base then
 			Sfx.SetLoop(model, "Flame", model:GetAttribute("Firing") == true and not disabled, base.Position)
 		end

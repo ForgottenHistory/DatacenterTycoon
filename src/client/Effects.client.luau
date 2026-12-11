@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config")) :: any
 local Fx = require(script.Parent:WaitForChild("Fx"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
 
@@ -21,11 +22,16 @@ remote.OnClientEvent:Connect(function(kind: string, ...: any)
 			Fx.Tracer(from, to, color)
 			if splash and splash > 0 then
 				Fx.Boom(to, splash, color)
-				Sfx.PlayAt("Cannon", from, 1.4)
 				Sfx.PlayAt("Explosion", to, 1.2)
-			else
-				Sfx.PlayAt("Pistol", from)
 			end
+			-- which gun was that? its tracer colour says
+			local tier = 1
+			for _, weapon in Config.Weapons do
+				if weapon.Color == color then
+					tier = weapon.Tier
+				end
+			end
+			Sfx.PlayAt(Sfx.Gun(tier), from)
 		end
 	elseif kind == "EnemyTracer" then
 		Fx.Tracer(args[1], args[2], ENEMY, 0.1)
@@ -34,20 +40,39 @@ remote.OnClientEvent:Connect(function(kind: string, ...: any)
 		Fx.Shell(args[1], args[2], args[3], args[4])
 		Sfx.PlayAt("Cannon", args[1])
 		local target, flight = args[2], args[3]
+		if flight > 1.2 then
+			-- long lobs: you hear it coming down
+			task.delay(flight - 0.85, function()
+				Sfx.PlayAt("Incoming", target)
+			end)
+		end
 		task.delay(flight, function()
 			Sfx.PlayAt("Explosion", target)
 		end)
 	elseif kind == "Poof" then
 		Fx.Poof(args[1], args[2], args[3])
-		Sfx.PlayAt(if args[3] then "Explosion" else "GnomeDie", args[1], if args[3] then 0.8 else 0.9 + math.random() * 0.3)
+		local voice = args[4]
+		if voice == "Boss" then
+			Sfx.PlayAt("BossDie", args[1])
+			Sfx.PlayAt("Explosion", args[1], 0.6)
+		elseif args[3] then
+			Sfx.PlayAt("Explosion", args[1], 0.8)
+		elseif voice == "Demon" then
+			Sfx.PlayAt("DemonDie", args[1], 0.85 + math.random() * 0.3)
+		else
+			Sfx.PlayAt("GnomeDie", args[1], 0.9 + math.random() * 0.3)
+		end
 	elseif kind == "Blink" then
 		Fx.Blink(args[1], args[2])
+		Sfx.PlayAt("Blink", args[2], 0.9 + math.random() * 0.3)
+	elseif kind == "Summon" then
+		Sfx.PlayAt("Summon", args[1])
 	elseif kind == "Burrow" then
 		Fx.Burrow(args[1], args[2], args[3])
-		Sfx.PlayAt("Explosion", args[1], 0.45)
+		Sfx.PlayAt("Burrow", args[1])
 	elseif kind == "Erupt" then
 		Fx.Erupt(args[1], args[2])
-		Sfx.PlayAt("Explosion", args[1], 1.5)
+		Sfx.PlayAt("Erupt", args[1])
 	elseif kind == "Boom" then
 		Fx.Boom(args[1], args[2])
 		Sfx.PlayAt("Explosion", args[1])

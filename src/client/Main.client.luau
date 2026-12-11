@@ -975,14 +975,10 @@ local function shoot(ray: Ray)
 	end
 
 	Fx.Tracer(from, aim, weapon.Color, if weapon.Splash > 0 then 0.35 else 0.12)
-	if weapon.Splash > 0 then
-		Sfx.Play("Cannon", 1.4)
-		if result then
-			Sfx.PlayAt("Explosion", aim, 1.2)
-		end
-	else
-		-- heavier guns sound deeper, fast ones sharper
-		Sfx.Play("Pistol", math.clamp(1.25 - weapon.Damage / 150 + weapon.FireRate / 40, 0.75, 1.5))
+	-- every tier has its own voice, with a little pitch scatter so bursts don't drone
+	Sfx.Play(Sfx.Gun(weapon.Tier), 0.96 + math.random() * 0.08)
+	if weapon.Splash > 0 and result then
+		Sfx.PlayAt("Explosion", aim, 1.2)
 	end
 	if weapon.Splash > 0 and result then
 		Fx.Boom(aim, weapon.Splash, weapon.Color)
@@ -1377,6 +1373,9 @@ task.spawn(function()
 			Sfx.Play("Alarm")
 			Computer.Close() -- no shopping mid-raid: look up
 		end
+		if state == "Calm" and lastRaidState == "Active" then
+			Sfx.Play("Victory")
+		end
 		lastRaidState = state
 		task.wait(0.1)
 	end
@@ -1497,7 +1496,15 @@ local function updateBoss()
 	bossName.Text = string.upper(name)
 	bossFill.Size = UDim2.fromScale(math.clamp((player:GetAttribute("BossHealth") :: number?) or 0, 0, 1), 1)
 end
-player:GetAttributeChangedSignal("BossName"):Connect(updateBoss)
+local lastBoss = (player:GetAttribute("BossName") :: string?) or ""
+player:GetAttributeChangedSignal("BossName"):Connect(function()
+	local name = (player:GetAttribute("BossName") :: string?) or ""
+	if name ~= "" and lastBoss == "" then
+		Sfx.Play("BossHorn")
+	end
+	lastBoss = name
+	updateBoss()
+end)
 player:GetAttributeChangedSignal("BossHealth"):Connect(updateBoss)
 updateBoss()
 
@@ -1520,7 +1527,25 @@ local function updateGrab()
 	grabLabel.Visible = n > 0
 	grabLabel.Text = if n > 1 then `{n} GNOMES ON YOUR BACK - JUMP! JUMP! JUMP!` else "GNOME ON YOUR BACK - JUMP TO SHAKE IT OFF!"
 end
-player:GetAttributeChangedSignal("Grabbed"):Connect(updateGrab)
+local lastGrabbed = 0
+player:GetAttributeChangedSignal("Grabbed"):Connect(function()
+	local n = (player:GetAttribute("Grabbed") :: number?) or 0
+	if n > lastGrabbed then
+		Sfx.Play("Latch")
+	end
+	lastGrabbed = n
+	updateGrab()
+end)
+
+-- The Matrix took your money and gave you a level
+local lastMatrix = (player:GetAttribute("MatrixLevel") :: number?) or 0
+player:GetAttributeChangedSignal("MatrixLevel"):Connect(function()
+	local level = (player:GetAttribute("MatrixLevel") :: number?) or 0
+	if level > lastMatrix and lastMatrix > 0 or level == 1 and lastMatrix == 0 then
+		Sfx.Play("LevelUp")
+	end
+	lastMatrix = level
+end)
 updateGrab()
 
 

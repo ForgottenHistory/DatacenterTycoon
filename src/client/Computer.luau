@@ -368,7 +368,7 @@ function Computer.Init(deps: Deps)
 			return
 		end
 		setStatus(message, success)
-		Sfx.Play(if success then sound else "Grab")
+		Sfx.Play(if success then sound else "Error")
 	end
 
 	-- One line in a list: swatch, name, detail, price, and a button

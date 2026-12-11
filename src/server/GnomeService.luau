@@ -1149,11 +1149,20 @@ local function remove(raid: Raid, g: Gnome)
 	raid.Hooks.Owner:SetAttribute("GnomesLeft", raid.Count + raid.Spawning)
 end
 
+-- Kinds that die with a shriek instead of a squeak
+local DEMONS: { [string]: boolean } = { Imp = true, Grasper = true, Cultist = true, Fiend = true, Archdemon = true }
+
 local function kill(raid: Raid, g: Gnome)
 	if not g.Alive then
 		return
 	end
-	raid.Hooks.Fx("Poof", g.Root.Position, g.Bounty, Config.GnomeBase(g.Kind) == "Tank" or g.Kind.Boss == true)
+	raid.Hooks.Fx(
+		"Poof",
+		g.Root.Position,
+		g.Bounty,
+		Config.GnomeBase(g.Kind) == "Tank" or g.Kind.Boss == true,
+		if g.Kind.Boss then "Boss" elseif DEMONS[g.Kind.Id] then "Demon" else nil
+	)
 	raid.Hooks.AddCash(g.Bounty)
 	if g.Kind.Boss then
 		raid.Hooks.Fx("Boom", g.Root.Position, 10 * g.Kind.Scale)
@@ -1500,6 +1509,7 @@ local function summon(raid: Raid, g: Gnome)
 		end
 		alive += 1
 		raid.Spawning += 1
+		raid.Hooks.Fx("Summon", g.Root.Position)
 		deploy(raid, kind, g.Root.Position, compute, g.Root.Position, true)
 	end
 end

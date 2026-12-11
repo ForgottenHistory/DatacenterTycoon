@@ -12,6 +12,18 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")) :: any
+local Sfx = require(script.Parent:WaitForChild("Sfx")) :: any
+
+-- What each wave sounds like when it's announced: { sound, pitch }
+local STING: { [string]: { any } } = {
+	BloodMoon = { "WaveBlood", 1 },
+	Blackout = { "WaveBlackout", 1 },
+	GoldRush = { "WaveGold", 1 },
+	Swarm = { "WaveSwarm", 1 },
+	Titans = { "WaveTitan", 1 },
+	Undermined = { "Burrow", 0.55 },
+	Glitch = { "WaveGlitch", 1 },
+}
 
 local player = Players.LocalPlayer
 
@@ -261,6 +273,10 @@ local function apply()
 		tag.TextColor3 = look.Accent
 		tag.Visible = true
 		splash(wave, look)
+		local sting = STING[wave.Id]
+		if sting then
+			Sfx.Play(sting[1], sting[2])
+		end
 	else
 		TweenService:Create(Lighting, slow, rest):Play()
 		TweenService:Create(grade, slow, { TintColor = Color3.new(1, 1, 1), Brightness = 0, Contrast = 0, Saturation = 0 }):Play()

@@ -31,7 +31,50 @@ local SOUNDS: { [string]: Def } = {
 	Alarm = { Id = 101420373503806, Volume = 0.5 },
 	GnomeDie = { Id = 107041553971846, Volume = 0.6, Gap = 0.06 },
 	GnomeLaugh = { Id = 80281118690106, Volume = 0.7, Gap = 1.5 },
+	-- your guns, one voice per tier (see GUNS below)
+	Smg = { Id = 102520618160581, Volume = 0.45, Gap = 0.04 },
+	Rifle = { Id = 122279072638336, Volume = 0.55, Gap = 0.04 },
+	Minigun = { Id = 124416488940717, Volume = 0.45, Gap = 0.03 },
+	Plasma = { Id = 102180401386422, Volume = 0.6, Gap = 0.05 },
+	Rail = { Id = 112257085326067, Volume = 0.65, Gap = 0.08 },
+	Antimatter = { Id = 79189363858727, Volume = 0.5, Gap = 0.04 },
+	Singularity = { Id = 124943941810828, Volume = 0.8, Gap = 0.1 },
+	Chrono = { Id = 81441135290190, Volume = 0.5, Gap = 0.05 },
+	Eraser = { Id = 123861090873841, Volume = 0.85, Gap = 0.1 },
+	-- later turrets
+	Beam = { Id = 74740275845755, Volume = 0.6, Gap = 0.3 },
+	Thunder = { Id = 119408806232883, Volume = 0.8, Gap = 0.1 },
+	Mortar = { Id = 94417365280443, Volume = 0.8, Gap = 0.08 },
+	Thump = { Id = 90930025141025, Volume = 0.9, Gap = 0.1 },
+	Orbital = { Id = 97759542640235, Volume = 0.9, Gap = 0.15 },
+	TurretOn = { Id = 108765057732924, Volume = 0.6, Gap = 0.1 },
+	-- later gnomes
+	Burrow = { Id = 133362824266070, Volume = 0.8, Gap = 0.1 },
+	Erupt = { Id = 77229887718815, Volume = 0.8, Gap = 0.08 },
+	Latch = { Id = 99875119556649, Volume = 0.8, Gap = 0.3 },
+	DemonDie = { Id = 129453340243809, Volume = 0.6, Gap = 0.06 },
+	BossHorn = { Id = 101325992505280, Volume = 0.8 },
+	BossDie = { Id = 74904413734616, Volume = 0.9 },
+	Summon = { Id = 101199711784963, Volume = 0.7, Gap = 0.5 },
+	Blink = { Id = 132573667258347, Volume = 0.5, Gap = 0.08 },
+	Incoming = { Id = 131273894093685, Volume = 0.6, Gap = 0.15 },
+	-- special waves
+	WaveBlood = { Id = 122249398445719, Volume = 0.75 },
+	WaveBlackout = { Id = 107867067595186, Volume = 0.75 },
+	WaveGold = { Id = 129900865759662, Volume = 0.7 },
+	WaveSwarm = { Id = 88880214172576, Volume = 0.7 },
+	WaveTitan = { Id = 137050076515285, Volume = 0.8 },
+	WaveGlitch = { Id = 137963070407566, Volume = 0.6 },
+	-- Mr. Nil, the Matrix, the end of a raid
+	BrokerArrive = { Id = 76941754346728, Volume = 0.7 },
+	Buy = { Id = 117974010182764, Volume = 0.6 },
+	Error = { Id = 106743731288933, Volume = 0.5, Gap = 0.15 },
+	LevelUp = { Id = 75969038580298, Volume = 0.7 },
+	Victory = { Id = 119130494366188, Volume = 0.6 },
 }
+
+-- Guns by tier: bullets, then plasma, then things that should not exist
+local GUNS = { "Pistol", "Smg", "Rifle", "Minigun", "Plasma", "Rail", "Antimatter", "Singularity", "Chrono", "Eraser" }
 
 local VOICES_2D = 3 -- overlapping copies of one sound before the oldest is cut off
 local VOICES_3D = 4
@@ -122,6 +165,11 @@ local function start(voice: Voice, speed: number?)
 	player.PlaybackSpeed = speed or 1
 	player.TimePosition = 0
 	player:Play()
+end
+
+-- The sound a gun of this tier makes.
+function Sfx.Gun(tier: number?): string
+	return GUNS[tier or 1] or "Pistol"
 end
 
 -- Plays in your ears, wherever you are.

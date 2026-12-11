@@ -239,7 +239,13 @@ ProximityPromptService.PromptTriggered:Connect(function(prompt)
 	end
 end)
 
+local wasHere = #offers() > 0
 player:GetAttributeChangedSignal("BrokerOffers"):Connect(function()
+	local here = #offers() > 0
+	if here and not wasHere then
+		Sfx.Play("BrokerArrive")
+	end
+	wasHere = here
 	if gui.Enabled then
 		if #offers() == 0 then
 			gui.Enabled = false
