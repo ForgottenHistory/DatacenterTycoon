@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local GnomeService = require(script.Parent.GnomeService)
 local PlotService = require(script.Parent.PlotService)
+local TurretModels = require(script.Parent.TurretModels)
 
 local D = Config.Defense
 local GROUND_Y = 1
@@ -93,7 +94,7 @@ end
 
 -- Builds the turret at `base` (floor level, facing -Z). Returns the model,
 -- its status light, and the head's pivot height.
-local function buildModel(t: Config.TurretType, level: number, base: CFrame): (Model, BasePart, number)
+local function buildModel(t: Config.TurretType, level: number, base: CFrame): (Model, BasePart, number, number?)
 	local model = Instance.new("Model")
 	model.Name = t.Name
 	local fp = t.Footprint
@@ -133,7 +134,12 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 	local head = Instance.new("Model")
 	head.Name = "Head"
 	local pivotY: number
-	if kind == "Sentry" then
+	-- The later turrets have bodies of their own; only how they behave comes from their Base
+	local unique = TurretModels[t.Id]
+	local ownMuzzle: Vector3?, top: number? = nil, nil
+	if unique then
+		pivotY, ownMuzzle, top = unique(model, head, base, t)
+	elseif kind == "Sentry" then
 		pivotY = 2.3
 		cylinder(model, 1.7, 1, base * CFrame.new(0, 1.45, 0) * VERTICAL, GUNMETAL, Enum.Material.Metal)
 		local hp = base * CFrame.new(0, pivotY, 0)
@@ -220,7 +226,7 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 	pivot.Name = "Pivot"
 	pivot.Transparency = 1
 	head.PrimaryPart = pivot
-	local muzzleOffset = ({
+	local muzzleOffset = ownMuzzle or ({
 		Sentry = Vector3.new(0, 0.3, -2.7),
 		Flamer = Vector3.new(0, 0.25, -1.9),
 		Tesla = Vector3.new(0, 0, 0),
@@ -236,7 +242,7 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 			p.CanCollide = false
 		end
 	end
-	if t.Base then
+	if t.Base and not unique then
 		-- Later models: recoloured plating, a bigger head, and a ring of light under it
 		if kind ~= "Decoy" then -- a decoy's body is in the way of the rings
 			local halo = cylinder(head, 0.12, fp * 0.62, base * CFrame.new(0, pivotY - 0.35, 0) * VERTICAL, t.Color, Enum.Material.Neon)
@@ -261,7 +267,7 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 	local modifier = Instance.new("PathfindingModifier")
 	modifier.PassThrough = true
 	modifier.Parent = model
-	return model, light, pivotY
+	return model, light, pivotY, top
 end
 
 local function healthBar(adornee: BasePart, height: number): (Frame, TextLabel)
@@ -363,7 +369,7 @@ local function spawnTurret(def: Defense, record: Config.TurretRecord): Turret?
 	local id = tostring(def.NextId)
 	def.NextId += 1
 	local base = def.Origin * CFrame.new(record.X, GROUND_Y, record.Z)
-	local model, light, pivotY = buildModel(tt, record.Level, base)
+	local model, light, pivotY, top = buildModel(tt, record.Level, base)
 	model:SetAttribute("Kind", "Turret")
 	model:SetAttribute("Owner", def.Owner.UserId)
 	model:SetAttribute("Slot", id)
@@ -381,7 +387,7 @@ local function spawnTurret(def: Defense, record: Config.TurretRecord): Turret?
 	model:SetAttribute("Z", record.Z)
 	model:SetAttribute("Range", tt.Range * D.LevelRange[record.Level])
 	local adornee = (model:FindFirstChild("Head") :: Model).PrimaryPart :: BasePart
-	local bar, label = healthBar(adornee, if Config.TurretBase(tt) == "Tesla" then 2 else 2.6)
+	local bar, label = healthBar(adornee, top or (if Config.TurretBase(tt) == "Tesla" then 2 else 2.6))
 	local maxHealth = tt.Health * D.LevelDamage[record.Level]
 	local t: Turret = {
 		Id = id,

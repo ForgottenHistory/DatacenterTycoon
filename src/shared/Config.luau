@@ -962,7 +962,7 @@ Config.TurretTypes = {
 	},
 	{
 		Id = "LongTom", Name = "Long Tom Counter-Battery", Base = "AntiTank", Key = "", Cost = 1500000, Health = 5000, Level = 5,
-		Damage = 14000, FireRate = 0.25, Range = 280, Footprint = 6, Watts = 5000, Color = Color3.fromRGB(255, 170, 60), Body = Color3.fromRGB(80, 78, 60), Splash = 8, PrefersArmor = true,
+		Damage = 14000, FireRate = 0.25, Range = 280, Footprint = 8, Watts = 5000, Color = Color3.fromRGB(255, 170, 60), Body = Color3.fromRGB(80, 78, 60), Splash = 8, PrefersArmor = true,
 		Hint = "Out-ranges howitzers. Shells whatever is biggest, wherever it is.",
 	},
 	{

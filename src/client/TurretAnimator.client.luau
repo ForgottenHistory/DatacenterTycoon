@@ -27,6 +27,8 @@ type TurretAnim = {
 	Droop: number,
 	Recoil: number,
 	NextFlame: number,
+	Spins: { { Model: Model, Offset: CFrame, Rate: number } }?, -- parts that turn by themselves
+	SpinTime: number,
 }
 
 local turrets: { [Model]: TurretAnim } = {}
@@ -46,6 +48,8 @@ local function track(model: Instance)
 		Droop = 0,
 		Recoil = 0,
 		NextFlame = 0,
+		Spins = nil,
+		SpinTime = 0,
 	}
 end
 
@@ -216,15 +220,36 @@ RunService.RenderStepped:Connect(function(dt)
 		-- A knocked-out turret slumps forward
 		local droopTarget = if disabled and t.Kind ~= "Tesla" and t.Kind ~= "Thumper" then -0.45 else 0
 		t.Droop += (droopTarget - t.Droop) * math.min(dt * 4, 1)
+		-- Halos, dials and rings keep turning while the turret works
+		if not t.Spins then
+			local spins = {}
+			for _, child in head:GetChildren() do
+				if child.Name == "Spin" and child:IsA("Model") and child.PrimaryPart then
+					table.insert(spins, { Model = child, Offset = base:ToObjectSpace(child:GetPivot()), Rate = (child:GetAttribute("Rate") :: number?) or 1 })
+				end
+			end
+			t.Spins = spins
+		end
+		if not disabled then
+			t.SpinTime += dt
+		end
+		local function spin()
+			local at = head:GetPivot()
+			for _, s in t.Spins :: any do
+				s.Model:PivotTo(at * s.Offset * CFrame.Angles(0, t.SpinTime * s.Rate, 0))
+			end
+		end
 		if t.Kind == "Thumper" then
 			-- The weight drops on the shot and is winched back up; unpowered, it rests on the floor
 			t.Recoil = math.max(t.Recoil - dt * 0.9, 0)
 			local drop = if disabled then 1 else t.Recoil ^ 3
 			head:PivotTo(base * CFrame.new(0, -1.75 * drop, 0))
+			spin()
 			continue
 		end
 		t.Recoil = math.max(t.Recoil - dt * 5, 0)
 		head:PivotTo(base * CFrame.Angles(0, t.Yaw, 0) * CFrame.Angles(t.Droop, 0, 0) * CFrame.new(0, 0, t.Recoil * (RECOIL[t.Kind] or 0)))
+		spin()
 
 		if t.Kind == "Flamer" and model:GetAttribute("Firing") == true and not disabled and now >= t.NextFlame then
 			t.NextFlame = now + 0.035
