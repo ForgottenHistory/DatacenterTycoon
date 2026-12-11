@@ -1199,10 +1199,22 @@ local function onPlayerAdded(player: Player)
 	player:SetAttribute("HomeFloor", home.Plot.Index)
 	enter(seat, home)
 
+	local died = false
 	player.CharacterAdded:Connect(function(character)
+		-- back from the dead: gnome hits can't touch you for a while
+		if died then
+			died = false
+			local shield = Instance.new("ForceField")
+			shield.Name = "RespawnShield"
+			shield.Parent = character
+			task.delay(Config.RespawnShield, function()
+				shield:Destroy()
+			end)
+		end
 		local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
 		if humanoid then
 			humanoid.Died:Connect(function()
+				died = true
 				local hands = seat.Hands
 				if hands then
 					BuildService.StopHold(hands)

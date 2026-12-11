@@ -392,6 +392,9 @@ Config.Rout = {
 	Fine = 0.1, -- share of your cash they take
 }
 
+-- Seconds after respawning that gnome hits can't hurt you (a visible bubble)
+Config.RespawnShield = 30
+
 -- Now and then a skeleton sprints across the warehouse. Nobody knows why.
 Config.Skeleton = {
 	CheckEvery = 60, -- seconds between rolls
