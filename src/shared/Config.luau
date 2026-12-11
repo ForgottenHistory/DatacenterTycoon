@@ -85,7 +85,7 @@ end
 export type Part = {
 	Id: string,
 	Name: string,
-	Kind: string, -- "Rack", "Psu", "Switch", "Gpu", "Turret", "Wheel", "Hamster" or "Weapon"
+	Kind: string, -- "Rack", "Psu", "Switch", "Gpu", "Turret", "Wheel", "Hamster", "Weapon" or "Robot"
 	Cost: number, -- the rack kit's real price grows with every rack (NextRackCost)
 	Color: Color3,
 	Spec: string, -- short line for the catalog
@@ -1038,6 +1038,51 @@ for _, weapon in Config.Weapons do
 	end
 end
 
+-- Robots: bought in the Parts Shop like guns, one of each, and they stay for
+-- good. Unpack the crate and the robot rolls to its dock beside the pallet and
+-- starts on its job. They are slow on purpose: hands are still faster.
+export type Robot = {
+	Id: string,
+	Name: string,
+	Job: string, -- "Repair", "Upgrade" or "Build"
+	Cost: number,
+	Level: number, -- Matrix level needed to buy it
+	Color: Color3,
+	Hint: string,
+	Dock: Vector3, -- plot-local, where it waits
+}
+Config.Robots = {
+	{ Id = "BotFixer", Name = "Fixer Bot", Job = "Repair", Cost = 30000, Level = 2, Color = Color3.fromRGB(255, 170, 50), Hint = "Rolls to damaged turrets and repairs them, raid or no raid.", Dock = Vector3.new(-23, 0, 6) },
+	{ Id = "BotSwapper", Name = "Swapper Bot", Job = "Upgrade", Cost = 3000000, Level = 4, Color = Color3.fromRGB(80, 200, 255), Hint = "Takes GPU and PSU crates off the pallet and swaps them in for worse ones.", Dock = Vector3.new(-26.5, 0, 6) },
+	{ Id = "BotBuilder", Name = "Builder Bot", Job = "Build", Cost = 400000000, Level = 6, Color = Color3.fromRGB(150, 230, 90), Hint = "Takes Rack Kits off the pallet, sets them down and assembles them.", Dock = Vector3.new(-30, 0, 6) },
+} :: { Robot }
+Config.RobotRules = {
+	Speed = 9, -- studs per second
+	ThinkEvery = 1, -- seconds between looking for work
+	RepairReach = 6, -- how close the Fixer gets to a turret
+	RepairShare = 0.06, -- of a turret's full health per second
+	ReviveAt = 0.3, -- an offline turret comes back once it is this healthy
+	SwapTime = 6, -- seconds to swap one part
+	KitTime = 2, -- seconds to set a kit down
+	AssembleStepTime = 3, -- seconds per assembly step (by hand it is 1)
+	Refund = 0.5, -- the Swapper sells the part it takes out for this share of its price
+}
+
+local robotsById: { [string]: Robot } = {}
+for _, robot in Config.Robots do
+	robotsById[robot.Id] = robot
+	local part: Part = { Id = robot.Id, Name = robot.Name, Kind = "Robot", Cost = robot.Cost, Color = robot.Color, Spec = robot.Hint, Level = robot.Level }
+	table.insert(Config.Parts, part)
+	partsById[part.Id] = part
+end
+
+function Config.GetRobot(id: any): Robot?
+	if type(id) ~= "string" then
+		return nil
+	end
+	return robotsById[id]
+end
+
 -- Turrets ship in crates too: order one, carry it out, set it down.
 for i, t in Config.TurretTypes do
 	local part: Part = { Id = t.Id, Name = t.Name, Kind = "Turret", Cost = t.Cost, Color = t.Color, Spec = t.Hint, Level = t.Level or (i - 1) }
@@ -1168,6 +1213,7 @@ function Config.TurretBlocked(x: number, z: number, footprint: number, padCount:
 	if
 		overlaps(x, z, half, half, Config.MatrixSpot.X, Config.MatrixSpot.Z, 3, 3)
 		or overlaps(x, z, half, half, Config.Trash.Spot.X, Config.Trash.Spot.Z, 1.8, 1.8)
+		or overlaps(x, z, half, half, -26.5, 6, 5.5, 2) -- robot docks
 	then
 		return "Spot is taken"
 	end

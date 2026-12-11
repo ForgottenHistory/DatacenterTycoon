@@ -659,7 +659,7 @@ local function resolve(inst: Instance): Act
 		if removing then
 			return { Key = "SellCrate|" .. slot, Text = `Click to send the {name} back for a 50% refund`, Mode = "click", Action = "SellCrate", A = slot, B = "" }
 		end
-		if part and part.Kind == "Weapon" then
+		if part and (part.Kind == "Weapon" or part.Kind == "Robot") then
 			return { Key = "PickUp|" .. slot, Text = `Click to unpack the {name}`, Mode = "click", Action = "PickUp", A = slot, B = "" }
 		end
 		local slots = (player:GetAttribute("CarrySlots") :: number?) or 1

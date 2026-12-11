@@ -25,6 +25,17 @@ line (Pistol up to Reality Eraser) there are scatterguns that hit everything in 
 launchers with a blast, and long-range rifles (`Config.Weapons`; `Cone`, `Splash`, `Range`). On a
 shared layer everyone can use any gun the layer owns.
 
+**Robots** are the Parts Shop's Robots tab: one of each, bought once, unpacked from their crate at
+the pallet. They wait on docks beside the pallet and roll along the aisles to their work, slower
+than doing it by hand (`Config.Robots`, `Config.RobotRules`, `server/RobotService.luau`):
+
+- **Fixer Bot** (Matrix 2) repairs damaged turrets, bringing dead ones back online first.
+- **Swapper Bot** (Matrix 4) takes GPU and PSU crates off the pallet and swaps them in for the
+  weakest part they beat, selling the old part for half its price. A GPU only goes where the
+  rack's PSU can feed it, and a new PSU goes to the most loaded rack.
+- **Builder Bot** (Matrix 6) takes Rack Kits off the pallet, sets them on the next free spot and
+  assembles them. Fitting parts and cabling the new rack is still yours.
+
 The desk computer also runs **Upgrades** (armor, carrying capacity, pallet size, turret permit,
 network core) and the
 **Turret Depot**: turrets ship as crates too, and are set down by carrying one out and clicking the floor.

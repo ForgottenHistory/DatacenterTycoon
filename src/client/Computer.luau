@@ -516,7 +516,8 @@ function Computer.Init(deps: Deps)
 				item.Row.Name.Text = if hidden then "???" else item.Part.Name
 				item.Row.Detail.Text = if hidden then "The Matrix has not shown you this yet." else item.Detail
 				item.Row.Swatch.BackgroundColor3 = if hidden then Color3.fromRGB(40, 40, 40) else item.Part.Color
-				local ownedGun = item.Part.Kind == "Weapon" and string.find("," .. tostring(player:GetAttribute("Weapons") or "") .. ",", "," .. item.Part.Id .. ",", 1, true) ~= nil
+				local ownedList = if item.Part.Kind == "Weapon" then "Weapons" elseif item.Part.Kind == "Robot" then "Robots" else nil
+				local ownedGun = ownedList ~= nil and string.find("," .. tostring(player:GetAttribute(ownedList) or "") .. ",", "," .. item.Part.Id .. ",", 1, true) ~= nil
 				if ownedGun then
 					item.Row.Button.Visible = false
 					item.Row.Price.Text = "OWNED"
@@ -545,6 +546,7 @@ function Computer.Init(deps: Deps)
 		{ Name = "Switches", Kinds = { Switch = true } },
 		{ Name = "Racks", Kinds = { Rack = true } },
 		{ Name = "Weapons", Kinds = { Weapon = true } },
+		{ Name = "Robots", Kinds = { Robot = true } },
 	})
 	orderWindow("Turrets", "Turret Depot", "Turret", "Carry the crate out, click the floor to set it down, then cable it to the breaker.")
 	orderWindow("Hamsters", "Hamster Mart", "Power", "Wheel + hamster + cable = power.")
@@ -817,7 +819,7 @@ function Computer.Init(deps: Deps)
 			w.Refresh()
 		end
 	end
-	for _, name in { "Cash", "RackCost", "StockCount", "TurretCount", "Weapons", "ArmorTier", "PackTier", "PalletTier", "PermitTier", "StockMax", "TurretMax", "CoreTier", "NetLoad", "NetCapacity", "MatrixLevel", "MatrixPaid", "PowerDraw", "PowerSupply", "WheelCost" } do
+	for _, name in { "Cash", "RackCost", "StockCount", "TurretCount", "Weapons", "Robots", "ArmorTier", "PackTier", "PalletTier", "PermitTier", "StockMax", "TurretMax", "CoreTier", "NetLoad", "NetCapacity", "MatrixLevel", "MatrixPaid", "PowerDraw", "PowerSupply", "WheelCost" } do
 		player:GetAttributeChangedSignal(name):Connect(refresh)
 	end
 	table.insert(openHooks, function()

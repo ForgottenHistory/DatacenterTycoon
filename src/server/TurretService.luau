@@ -818,6 +818,18 @@ function TurretService.Damage(def: Defense, t: Turret, amount: number)
 	updateStatus(t)
 end
 
+-- Hands some health back; an offline turret comes back once it has enough
+function TurretService.Repair(def: Defense, t: Turret, amount: number)
+	if def.Turrets[t.Id] ~= t then
+		return
+	end
+	t.Health = math.min(t.Health + amount, t.MaxHealth)
+	if t.Disabled and t.Health >= t.MaxHealth * Config.RobotRules.ReviveAt then
+		t.Disabled = false
+	end
+	updateStatus(t)
+end
+
 function TurretService.RepairAll(def: Defense)
 	for _, t in def.Turrets do
 		t.Health = t.MaxHealth

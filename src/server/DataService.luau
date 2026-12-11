@@ -13,6 +13,7 @@ export type PlayerData = {
 	Racks: { [string]: Config.Rack }, -- keyed by pad slot ("1".."MaxRacks")
 	Weapons: { string }, -- guns owned (Config.Weapons ids); the pistol is always one of them
 	Weapon: string, -- the one in hand
+	Robots: { string }, -- robots owned (Config.Robots ids)
 	ArmorTier: number,
 	Turrets: { Config.TurretRecord },
 	Stock: { string }, -- part ids waiting on the delivery pallet (carried parts are saved here too)
@@ -47,6 +48,7 @@ local function defaultData(): PlayerData
 		Racks = { ["1"] = Config.StarterRack() },
 		Weapons = { Config.Weapons[1].Id },
 		Weapon = Config.Weapons[1].Id,
+		Robots = {},
 		ArmorTier = 1,
 		Turrets = {},
 		Stock = {},
@@ -124,6 +126,7 @@ local function reconcile(raw: any): PlayerData
 		Racks = {},
 		Weapons = { Config.Weapons[1].Id },
 		Weapon = Config.Weapons[1].Id,
+		Robots = {},
 		ArmorTier = math.clamp(math.floor(tonumber(raw.ArmorTier) or 1), 1, #Config.Armor),
 		Turrets = {},
 		Stock = {},
@@ -158,6 +161,13 @@ local function reconcile(raw: any): PlayerData
 		data.Weapon = raw.Weapon
 	elseif oldTier >= 1 then
 		data.Weapon = Config.Weapons[oldTier].Id
+	end
+	if type(raw.Robots) == "table" then
+		for _, id in raw.Robots do
+			if Config.GetRobot(id) and not table.find(data.Robots, id) then
+				table.insert(data.Robots, id)
+			end
+		end
 	end
 	if type(raw.Stock) == "table" then
 		for _, id in raw.Stock do

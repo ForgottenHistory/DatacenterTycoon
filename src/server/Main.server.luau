@@ -13,6 +13,7 @@ local GnomeService = require(script.Parent.GnomeService)
 local CombatService = require(script.Parent.CombatService)
 local TurretService = require(script.Parent.TurretService)
 local BrokerService = require(script.Parent.BrokerService)
+local RobotService = require(script.Parent.RobotService)
 local BuildService = require(script.Parent.BuildService)
 
 local remotes = Instance.new("Folder")
@@ -48,6 +49,7 @@ type Floor = {
 	Income: number,
 	Raid: GnomeService.Raid,
 	Defense: TurretService.Defense,
+	Robots: RobotService.Crew,
 	Broker: BrokerService.Broker,
 	Members: { Player },
 	Attrs: { [string]: any }, -- HUD values everyone on the layer sees
@@ -167,6 +169,7 @@ local function refresh(floor: Floor)
 	setAttr(floor, "TurretMax", Config.TurretPermits[data.PermitTier].Max)
 	setAttr(floor, "PermitTier", data.PermitTier)
 	setAttr(floor, "Weapons", table.concat(data.Weapons, ","))
+	setAttr(floor, "Robots", table.concat(data.Robots, ","))
 	setAttr(floor, "ArmorTier", data.ArmorTier)
 	setAttr(floor, "Crew", #floor.Members)
 	for _, member in floor.Members do
@@ -295,6 +298,7 @@ local function openFloor(host: Player, data: DataService.PlayerData, canSave: bo
 		Income = 0,
 		Raid = nil :: any,
 		Defense = defense,
+		Robots = nil :: any,
 		Broker = nil :: any,
 		Members = {},
 		Attrs = {},
@@ -341,6 +345,27 @@ local function openFloor(host: Player, data: DataService.PlayerData, canSave: bo
 		end,
 	})
 	TurretService.SetRaid(defense, floor.Raid)
+	floor.Robots = RobotService.New({
+		Plot = plot,
+		Data = data,
+		Defense = defense,
+		Awake = function()
+			return #floor.Members > 0
+		end,
+		RackChanged = function(slot)
+			local seat = seats[floor.Members[1]]
+			if seat and seat.Hands then
+				BuildService.Render(seat.Hands, slot)
+			elseif data.Racks[slot] then
+				PlotService.RenderRack(plot, slot, data.Racks[slot])
+			end
+			refresh(floor)
+		end,
+		StockChanged = function()
+			PlotService.RenderStock(plot, data.Stock)
+			refresh(floor)
+		end,
+	})
 	floor.Broker = BrokerService.Start({
 		Set = set,
 		Origin = plot.Origin,
@@ -402,6 +427,13 @@ local function enter(seat: Seat, floor: Floor)
 			end
 			giveWeapon(player, data)
 		end,
+		GotRobot = function(id)
+			local data = floor.Data
+			if not table.find(data.Robots, id) then
+				table.insert(data.Robots, id)
+			end
+			RobotService.Add(floor.Robots, id, true)
+		end,
 	})
 	hands.Defense = floor.Defense
 	seat.Hands = hands
@@ -455,6 +487,7 @@ local function closeFloor(floor: Floor)
 		return
 	end
 	BrokerService.Stop(floor.Broker)
+	RobotService.Stop(floor.Robots) -- a crate on a robot's back goes home to the pallet
 	GnomeService.Stop(floor.Raid) -- hands stolen GPUs back before saving
 	for _, member in table.clone(floor.Members) do
 		local seat = seats[member]
@@ -1254,6 +1287,21 @@ if game:GetService("RunService"):IsStudio() then
 			session.Raid.NextAt = os.clock() + 3
 		elseif command == "Broker" then
 			return BrokerService.Arrive(session.Broker)
+		elseif command == "Robots" then
+			for _, robot in Config.Robots do
+				if not table.find(session.Data.Robots, robot.Id) then
+					table.insert(session.Data.Robots, robot.Id)
+					RobotService.Add(session.Floor.Robots, robot.Id, true)
+				end
+			end
+		elseif command == "Stock" then
+			-- a crate of the named part onto the pallet
+			storePart(session.Floor, tostring(value))
+		elseif command == "Hurt" then
+			-- every turret down to this share of its health (0 knocks them out)
+			for _, t in session.Defense.Turrets do
+				TurretService.Damage(session.Defense, t, t.MaxHealth * (1 - (tonumber(value) or 0.5)))
+			end
 		elseif command == "Turrets" then
 			-- one of every turret in a row behind the racks, not yet cabled
 			for i, tt in Config.TurretTypes do
