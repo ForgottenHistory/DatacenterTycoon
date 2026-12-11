@@ -11,7 +11,8 @@ export type PlayerData = {
 	Version: number,
 	Cash: number,
 	Racks: { [string]: Config.Rack }, -- keyed by pad slot ("1".."MaxRacks")
-	WeaponTier: number,
+	Weapons: { string }, -- guns owned (Config.Weapons ids); the pistol is always one of them
+	Weapon: string, -- the one in hand
 	ArmorTier: number,
 	Turrets: { Config.TurretRecord },
 	Stock: { string }, -- part ids waiting on the delivery pallet (carried parts are saved here too)
@@ -44,7 +45,8 @@ local function defaultData(): PlayerData
 		Version = 2,
 		Cash = Config.StartingCash,
 		Racks = { ["1"] = Config.StarterRack() },
-		WeaponTier = 1,
+		Weapons = { Config.Weapons[1].Id },
+		Weapon = Config.Weapons[1].Id,
 		ArmorTier = 1,
 		Turrets = {},
 		Stock = {},
@@ -120,7 +122,8 @@ local function reconcile(raw: any): PlayerData
 		Version = 2,
 		Cash = tonumber(raw.Cash) or Config.StartingCash,
 		Racks = {},
-		WeaponTier = math.clamp(math.floor(tonumber(raw.WeaponTier) or 1), 1, #Config.Weapons),
+		Weapons = { Config.Weapons[1].Id },
+		Weapon = Config.Weapons[1].Id,
 		ArmorTier = math.clamp(math.floor(tonumber(raw.ArmorTier) or 1), 1, #Config.Armor),
 		Turrets = {},
 		Stock = {},
@@ -133,6 +136,29 @@ local function reconcile(raw: any): PlayerData
 		MatrixLevel = 0,
 		MatrixPaid = 0,
 	}
+	local owned: { [string]: boolean } = { [Config.Weapons[1].Id] = true }
+	if type(raw.Weapons) == "table" then
+		for _, id in raw.Weapons do
+			if Config.GetWeapon(id) and not owned[id] then
+				owned[id] = true
+				table.insert(data.Weapons, id)
+			end
+		end
+	end
+	-- Saves from when guns were one line of upgrades: you own every gun up to your tier
+	local oldTier = math.clamp(math.floor(tonumber(raw.WeaponTier) or 0), 0, 10)
+	for tier = 2, oldTier do
+		local id = Config.Weapons[tier].Id
+		if not owned[id] then
+			owned[id] = true
+			table.insert(data.Weapons, id)
+		end
+	end
+	if type(raw.Weapon) == "string" and owned[raw.Weapon] then
+		data.Weapon = raw.Weapon
+	elseif oldTier >= 1 then
+		data.Weapon = Config.Weapons[oldTier].Id
+	end
 	if type(raw.Stock) == "table" then
 		for _, id in raw.Stock do
 			if Config.GetPart(id) and #data.Stock < Config.Pallets[data.PalletTier].Slots + 8 then

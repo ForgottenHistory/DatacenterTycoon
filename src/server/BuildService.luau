@@ -22,6 +22,7 @@ export type Hooks = {
 	Changed: () -> (), -- money/attributes need refreshing
 	Notify: (message: string, kind: string) -> (),
 	HoldDone: (key: string, again: boolean, message: string?, ok: boolean) -> (),
+	GotWeapon: (id: string) -> (), -- this player opened a gun crate
 }
 
 export type Hands = {
@@ -353,6 +354,13 @@ function BuildService.Order(h: Hands, partId: any): (boolean, string?)
 	if #h.Data.Stock >= palletSlots(h) then
 		return false, "Delivery pallet is full. Pick some crates up first, or upgrade the pallet."
 	end
+	if part.Kind == "Weapon" then
+		if table.find(h.Data.Weapons, part.Id) then
+			return false, `You already own the {part.Name}. Press F to switch guns.`
+		elseif table.find(h.Data.Stock, part.Id) then
+			return false, `The {part.Name} is waiting on the pallet. Pick it up.`
+		end
+	end
 	local cost = if part.Kind == "Rack" then BuildService.RackCost(h) elseif part.Kind == "Wheel" then BuildService.WheelCost(h) else part.Cost
 	local ok, err = spend(h, cost)
 	if not ok then
@@ -372,6 +380,15 @@ function BuildService.PickUp(h: Hands, index: any): (boolean, string?)
 	end
 	if not near(h, "Depot") then
 		return false, "Get closer"
+	end
+	local gun = Config.GetWeapon(id)
+	if gun then
+		-- A gun crate is opened on the spot: it never goes on your back
+		table.remove(h.Data.Stock, i)
+		PlotService.RenderStock(h.Plot, h.Data.Stock)
+		h.Hooks.GotWeapon(gun.Id)
+		changed(h)
+		return true, `{gun.Name} unpacked! It's in your hands. F switches guns.`
 	end
 	if #h.Carry >= slots(h) then
 		return false, `Your hands are full ({#h.Carry}/{slots(h)}). Upgrade your pack to carry more.`

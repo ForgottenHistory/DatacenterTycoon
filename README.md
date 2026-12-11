@@ -19,7 +19,13 @@ A rack only earns when its PSU can cover its GPUs' watts. Gnomes yank GPUs off t
 tanks blow uplinks out, so raids leave repair work behind. The rules live in `src/shared/Config.luau`
 (`Parts`, `Bays`, `Ports`, `Build`) and the server logic in `src/server/BuildService.luau`.
 
-The desk computer also runs **Upgrades** (gun, armor, carrying capacity, pallet size, turret permit,
+**Guns** are sold in the Parts Shop's Weapons tab and arrive as crates: picking the crate up unpacks
+it and the gun is yours for good. Own as many as you like and press F to switch. Besides the main
+line (Pistol up to Reality Eraser) there are scatterguns that hit everything in a short cone,
+launchers with a blast, and long-range rifles (`Config.Weapons`; `Cone`, `Splash`, `Range`). On a
+shared layer everyone can use any gun the layer owns.
+
+The desk computer also runs **Upgrades** (armor, carrying capacity, pallet size, turret permit,
 network core) and the
 **Turret Depot**: turrets ship as crates too, and are set down by carrying one out and clicking the floor.
 A turret does nothing until it has power: click its junction box to pull a cable, then click the

@@ -46,10 +46,11 @@ function CombatService.BuildTool(weapon: Config.Weapon): Tool
 	tool.ToolTip = weapon.Name
 	tool.CanBeDropped = false
 	tool.RequiresHandle = true
-	tool:SetAttribute("Tier", weapon.Tier)
+	tool:SetAttribute("Tier", weapon.Look)
 
+	local look = weapon.Look
 	local dark = Color3.fromRGB(35, 37, 42)
-	local length = 1.4 + math.min(weapon.Tier, 6) * 0.35
+	local length = 1.4 + math.min(look, 6) * 0.35
 
 	local handle = Instance.new("Part")
 	handle.Name = "Handle"
@@ -66,29 +67,29 @@ function CombatService.BuildTool(weapon: Config.Weapon): Tool
 	piece(tool, handle, Vector3.new(0.4, 0.45, length), CFrame.new(0, 0.55, -length / 2 + 0.3), dark)
 	piece(tool, handle, Vector3.new(0.42, 0.1, length * 0.8), CFrame.new(0, 0.7, -length / 2 + 0.3), weapon.Color, Enum.Material.Neon)
 
-	local barrelLength = 0.6 + math.min(weapon.Tier, 6) * 0.15
+	local barrelLength = 0.6 + math.min(look, 6) * 0.15
 	local barrelZ = -length + 0.3 - barrelLength / 2
-	if weapon.Tier == 4 then
+	if look == 4 then
 		-- Minigun: a ring of barrels
 		for i = 0, 5 do
 			local a = i / 6 * math.pi * 2
 			piece(tool, handle, Vector3.new(barrelLength + 0.6, 0.12, 0.12), CFrame.new(math.cos(a) * 0.15, 0.55 + math.sin(a) * 0.15, barrelZ - 0.3) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(80, 80, 85), nil, Enum.PartType.Cylinder)
 		end
 		barrelLength += 0.6
-	elseif weapon.Tier >= 5 then
+	elseif look >= 5 then
 		piece(tool, handle, Vector3.new(barrelLength, 0.45, 0.45), CFrame.new(0, 0.55, barrelZ) * CFrame.Angles(0, math.rad(90), 0), weapon.Color, Enum.Material.Neon, Enum.PartType.Cylinder)
 		-- Past plasma the guns stop looking like guns: coils down the body and a core at the muzzle
-		for i = 1, weapon.Tier - 5 do
-			piece(tool, handle, Vector3.new(0.1, 0.75, 0.75), CFrame.new(0, 0.55, -length * i / (weapon.Tier - 4) + 0.3) * CFrame.Angles(0, math.rad(90), 0), weapon.Color, Enum.Material.Neon, Enum.PartType.Cylinder)
+		for i = 1, look - 5 do
+			piece(tool, handle, Vector3.new(0.1, 0.75, 0.75), CFrame.new(0, 0.55, -length * i / (look - 4) + 0.3) * CFrame.Angles(0, math.rad(90), 0), weapon.Color, Enum.Material.Neon, Enum.PartType.Cylinder)
 		end
-		if weapon.Tier >= 7 then
-			local orb = 0.5 + (weapon.Tier - 7) * 0.12
-			piece(tool, handle, Vector3.one * orb, CFrame.new(0, 0.55, barrelZ - barrelLength / 2), weapon.Color, if weapon.Tier >= 9 then Enum.Material.ForceField else Enum.Material.Neon, Enum.PartType.Ball)
+		if look >= 7 then
+			local orb = 0.5 + (look - 7) * 0.12
+			piece(tool, handle, Vector3.one * orb, CFrame.new(0, 0.55, barrelZ - barrelLength / 2), weapon.Color, if look >= 9 then Enum.Material.ForceField else Enum.Material.Neon, Enum.PartType.Ball)
 		end
 	else
 		piece(tool, handle, Vector3.new(barrelLength, 0.18, 0.18), CFrame.new(0, 0.6, barrelZ) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(80, 80, 85), nil, Enum.PartType.Cylinder)
 	end
-	if weapon.Tier >= 2 then
+	if look >= 2 then
 		-- Magazine
 		piece(tool, handle, Vector3.new(0.25, 0.6, 0.3), CFrame.new(0, 0.1, -length * 0.55), dark)
 	end
@@ -141,6 +142,28 @@ function CombatService.Fire(ctx: ShotContext, aim: any, claimed: any): (Vector3?
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { character }
+
+	if weapon.Cone then
+		-- Scatterguns: everything inside the cone and in range takes the hit
+		local dir = (aim - eye) * Vector3.new(1, 0, 1)
+		if dir.Magnitude < 0.1 then
+			return nil, nil
+		end
+		dir = dir.Unit
+		local cosCone = math.cos(math.rad(weapon.Cone))
+		local hit = {}
+		for _, g in raid.Gnomes do
+			local offset = (g.Root.Position - eye) * Vector3.new(1, 0, 1)
+			local d = offset.Magnitude
+			if g.Alive and d <= weapon.Range and (d < 5 or offset.Unit:Dot(dir) >= cosCone) then
+				table.insert(hit, g)
+			end
+		end
+		for _, g in hit do
+			GnomeService.Damage(raid, g, weapon.Damage)
+		end
+		return origin, origin + dir * weapon.Range
+	end
 
 	-- Trust the client's target if it is plausible: a live gnome near the aim
 	-- point, in range, with nothing solid in between.

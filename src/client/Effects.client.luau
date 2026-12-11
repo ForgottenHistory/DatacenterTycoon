@@ -28,7 +28,7 @@ remote.OnClientEvent:Connect(function(kind: string, ...: any)
 			local tier = 1
 			for _, weapon in Config.Weapons do
 				if weapon.Color == color then
-					tier = weapon.Tier
+					tier = weapon.Look
 				end
 			end
 			Sfx.PlayAt(Sfx.Gun(tier), from)

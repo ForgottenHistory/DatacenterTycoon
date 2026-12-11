@@ -492,6 +492,10 @@ function Computer.Init(deps: Deps)
 					then `{part.Spec}  ({Format.Number(turret.Damage)} dmg, {turret.FireRate}/s, range {turret.Range}, draws {Format.Watts(turret.Watts)})`
 					elseif part.Kind == "Hamster" then `Generates {Format.Watts(part.Capacity or 0)} in a wheel`
 					elseif part.Kind == "Gpu" then `+{Format.Money((Config.GetGpu(part.Id) :: any).Income)}/s, draws {Format.Watts(part.Watts or 0)}`
+					elseif part.Kind == "Weapon" then (function(gun: any)
+						local shape = if gun.Cone then ", cone" elseif gun.Splash > 0 then ", blast" else ""
+						return `{part.Spec}  ({Format.Number(gun.Damage)} dmg, {gun.FireRate}/s, range {gun.Range}{shape})`
+					end)(Config.GetWeapon(part.Id))
 					else part.Spec
 				r.Button.Activated:Connect(function()
 					call("Order", part.Id, "Drop")
@@ -512,7 +516,12 @@ function Computer.Init(deps: Deps)
 				item.Row.Name.Text = if hidden then "???" else item.Part.Name
 				item.Row.Detail.Text = if hidden then "The Matrix has not shown you this yet." else item.Detail
 				item.Row.Swatch.BackgroundColor3 = if hidden then Color3.fromRGB(40, 40, 40) else item.Part.Color
-				if locked then
+				local ownedGun = item.Part.Kind == "Weapon" and string.find("," .. tostring(player:GetAttribute("Weapons") or "") .. ",", "," .. item.Part.Id .. ",", 1, true) ~= nil
+				if ownedGun then
+					item.Row.Button.Visible = false
+					item.Row.Price.Text = "OWNED"
+					item.Row.Price.TextColor3 = SHADE
+				elseif locked then
 					item.Row.Price.Text = `Matrix Lv {item.Part.Level}`
 					item.Row.Price.TextColor3 = SHADE
 				else
@@ -535,6 +544,7 @@ function Computer.Init(deps: Deps)
 		{ Name = "PSUs", Kinds = { Psu = true } },
 		{ Name = "Switches", Kinds = { Switch = true } },
 		{ Name = "Racks", Kinds = { Rack = true } },
+		{ Name = "Weapons", Kinds = { Weapon = true } },
 	})
 	orderWindow("Turrets", "Turret Depot", "Turret", "Carry the crate out, click the floor to set it down, then cable it to the breaker.")
 	orderWindow("Hamsters", "Hamster Mart", "Power", "Wheel + hamster + cable = power.")
@@ -583,7 +593,7 @@ function Computer.Init(deps: Deps)
 		end
 	end
 
-	-- Upgrades: gun, armour, pack and the network core
+	-- Upgrades: armour, pack, pallet, turret permit and the network core (guns are in the Parts Shop)
 	do
 		local w = window("Upgrades", "Upgrades", "Upgrades apply the moment you buy them.")
 		type Line = { List: { any }, Attribute: string, Action: string, Label: string, Stat: (any) -> string, Row: Row }
@@ -596,9 +606,6 @@ function Computer.Init(deps: Deps)
 			end)
 			table.insert(lines, { List = list, Attribute = attribute, Action = action, Label = text, Stat = stat, Row = r })
 		end
-		line(1, "Weapon", Color3.fromRGB(255, 90, 90), Config.Weapons, "WeaponTier", "BuyWeapon", function(x)
-			return `{Format.Number(x.Damage)} dmg, {x.FireRate}/s{if x.Splash > 0 then ", splash" else ""}`
-		end)
 		line(2, "Armor", Color3.fromRGB(90, 150, 255), Config.Armor, "ArmorTier", "BuyArmor", function(x)
 			return `{Format.Number(x.MaxHealth)} HP`
 		end)
@@ -810,7 +817,7 @@ function Computer.Init(deps: Deps)
 			w.Refresh()
 		end
 	end
-	for _, name in { "Cash", "RackCost", "StockCount", "TurretCount", "WeaponTier", "ArmorTier", "PackTier", "PalletTier", "PermitTier", "StockMax", "TurretMax", "CoreTier", "NetLoad", "NetCapacity", "MatrixLevel", "MatrixPaid", "PowerDraw", "PowerSupply", "WheelCost" } do
+	for _, name in { "Cash", "RackCost", "StockCount", "TurretCount", "Weapons", "ArmorTier", "PackTier", "PalletTier", "PermitTier", "StockMax", "TurretMax", "CoreTier", "NetLoad", "NetCapacity", "MatrixLevel", "MatrixPaid", "PowerDraw", "PowerSupply", "WheelCost" } do
 		player:GetAttributeChangedSignal(name):Connect(refresh)
 	end
 	table.insert(openHooks, function()

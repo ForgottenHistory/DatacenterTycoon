@@ -66,6 +66,7 @@ type Seat = {
 	LastAction: number,
 	LastShot: number,
 	Riding: boolean,
+	Weapon: string?, -- the gun this player has out, of the ones the layer owns
 }
 
 -- What an action handler gets: the player, and the layer they are standing on
@@ -165,7 +166,7 @@ local function refresh(floor: Floor)
 	setAttr(floor, "TurretCount", TurretService.Count(floor.Defense))
 	setAttr(floor, "TurretMax", Config.TurretPermits[data.PermitTier].Max)
 	setAttr(floor, "PermitTier", data.PermitTier)
-	setAttr(floor, "WeaponTier", data.WeaponTier)
+	setAttr(floor, "Weapons", table.concat(data.Weapons, ","))
 	setAttr(floor, "ArmorTier", data.ArmorTier)
 	setAttr(floor, "Crew", #floor.Members)
 	for _, member in floor.Members do
@@ -182,7 +183,22 @@ end
 
 -- ── Gear ─────────────────────────────────────────────────────────────────
 
--- Everyone on a layer carries that layer's gun and wears its armour
+-- The gun a player has out: their own pick among the layer's guns, or else the host's
+local function weaponOf(player: Player, data: DataService.PlayerData): Config.Weapon
+	local seat = seats[player]
+	local id = seat and seat.Weapon
+	if not id or not table.find(data.Weapons, id) then
+		id = data.Weapon
+		if seat then
+			seat.Weapon = id
+		end
+	end
+	local weapon = Config.GetWeapon(id) or Config.Weapons[1]
+	player:SetAttribute("Weapon", weapon.Id)
+	return weapon
+end
+
+-- Everyone on a layer shares its guns and wears its armour
 local function giveWeapon(player: Player, data: DataService.PlayerData)
 	local character = player.Character
 	local backpack = player:FindFirstChildOfClass("Backpack")
@@ -199,7 +215,7 @@ local function giveWeapon(player: Player, data: DataService.PlayerData)
 			end
 		end
 	end
-	local tool = CombatService.BuildTool(Config.Weapons[data.WeaponTier])
+	local tool = CombatService.BuildTool(weaponOf(player, data))
 	tool.Parent = if equipped and character then character else backpack
 end
 
@@ -374,6 +390,17 @@ local function enter(seat: Seat, floor: Floor)
 		end,
 		HoldDone = function(key, again, message, ok)
 			holdRemote:FireClient(player, key, again, message, ok)
+		end,
+		GotWeapon = function(id)
+			local data = floor.Data
+			if not table.find(data.Weapons, id) then
+				table.insert(data.Weapons, id)
+			end
+			seat.Weapon = id
+			if player == floor.Host then
+				data.Weapon = id
+			end
+			giveWeapon(player, data)
 		end,
 	})
 	hands.Defense = floor.Defense
@@ -666,27 +693,18 @@ function actions.SellTurret(session, id)
 	return true, `Sold for {Format.Money(refund)}`
 end
 
-function actions.BuyWeapon(session)
-	if not BuildService.AtDesk(session.Hands) then
-		return false, "Upgrades are bought at the computer"
+-- Take out another of the layer's guns (F cycles through them)
+function actions.EquipWeapon(session, id)
+	local weapon = Config.GetWeapon(id)
+	if not weapon or not table.find(session.Data.Weapons, weapon.Id) then
+		return false, "You don't own that gun"
 	end
-	local nextTier = session.Data.WeaponTier + 1
-	local weapon = Config.Weapons[nextTier]
-	if not weapon then
-		return false, "Already maxed out!"
+	session.Seat.Weapon = weapon.Id
+	if session.Player == session.Floor.Host then
+		session.Data.Weapon = weapon.Id
 	end
-	if weapon.Level > session.Data.MatrixLevel then
-		return false, `Locked. The Matrix wants more from you first (level {weapon.Level})`
-	end
-	local ok, err = spend(session, weapon.Cost)
-	if not ok then
-		return false, err
-	end
-	session.Data.WeaponTier = nextTier
-	for _, member in session.Floor.Members do
-		giveWeapon(member, session.Data)
-	end
-	return true, `Got the {weapon.Name}!`
+	giveWeapon(session.Player, session.Data)
+	return true, weapon.Name
 end
 
 function actions.BrokerBuy(session, index)
@@ -1088,7 +1106,7 @@ fireRemote.OnServerEvent:Connect(function(player: Player, aim: any, claimed: any
 	if not seat or not floor or seat.Riding then
 		return
 	end
-	local weapon = Config.Weapons[floor.Data.WeaponTier]
+	local weapon = Config.GetWeapon(seat.Weapon) or Config.Weapons[1]
 	local now = os.clock()
 	if now - seat.LastShot < 0.8 / weapon.FireRate then
 		return

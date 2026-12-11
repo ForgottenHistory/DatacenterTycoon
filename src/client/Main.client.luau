@@ -38,8 +38,7 @@ task.spawn(function()
 end)
 
 local function currentWeapon(): any
-	local tier = (player:GetAttribute("WeaponTier") :: number?) or 1
-	return Config.Weapons[tier] or Config.Weapons[1]
+	return Config.GetWeapon(player:GetAttribute("Weapon")) or Config.Weapons[1]
 end
 
 -- ── Tools ────────────────────────────────────────────────────────────────
@@ -363,7 +362,7 @@ player:GetAttributeChangedSignal("NetLoad"):Connect(updateCash)
 player:GetAttributeChangedSignal("PowerDraw"):Connect(updateCash)
 player:GetAttributeChangedSignal("PowerSupply"):Connect(updateCash)
 player:GetAttributeChangedSignal("NetCapacity"):Connect(updateCash)
-player:GetAttributeChangedSignal("WeaponTier"):Connect(updateCash)
+player:GetAttributeChangedSignal("Weapon"):Connect(updateCash)
 
 -- A ping when something you built starts earning
 local lastIncome = (player:GetAttribute("Income") :: number?) or 0
@@ -659,6 +658,9 @@ local function resolve(inst: Instance): Act
 		local name = if part then part.Name else "crate"
 		if removing then
 			return { Key = "SellCrate|" .. slot, Text = `Click to send the {name} back for a 50% refund`, Mode = "click", Action = "SellCrate", A = slot, B = "" }
+		end
+		if part and part.Kind == "Weapon" then
+			return { Key = "PickUp|" .. slot, Text = `Click to unpack the {name}`, Mode = "click", Action = "PickUp", A = slot, B = "" }
 		end
 		local slots = (player:GetAttribute("CarrySlots") :: number?) or 1
 		if #carried() >= slots then
@@ -1010,9 +1012,20 @@ local function shoot(ray: Ray)
 		inst = inst.Parent
 	end
 
-	Fx.Tracer(from, aim, weapon.Color, if weapon.Splash > 0 then 0.35 else 0.12)
-	-- every tier has its own voice, with a little pitch scatter so bursts don't drone
-	Sfx.Play(Sfx.Gun(weapon.Tier), 0.96 + math.random() * 0.08)
+	if weapon.Cone then
+		-- a fan of pellets out to the gun's range; the server hits everything inside the cone
+		local flatDir = (aim - from) * Vector3.new(1, 0, 1)
+		flatDir = if flatDir.Magnitude > 0.1 then flatDir.Unit else Vector3.new(0, 0, -1)
+		for i = -3, 3 do
+			local angle = math.rad(weapon.Cone * i / 3) + (math.random() - 0.5) * 0.04
+			local dir = CFrame.Angles(0, angle, 0):VectorToWorldSpace(flatDir)
+			Fx.Tracer(from, from + dir * weapon.Range * (0.8 + math.random() * 0.2), weapon.Color, 0.1)
+		end
+	else
+		Fx.Tracer(from, aim, weapon.Color, if weapon.Splash > 0 then 0.35 else 0.12)
+	end
+	-- every gun has its own voice, with a little pitch scatter so bursts don't drone
+	Sfx.Play(Sfx.Gun(weapon.Look), (0.96 + math.random() * 0.08) * (if weapon.Cone then 0.7 else 1))
 	if weapon.Splash > 0 and result then
 		Sfx.PlayAt("Explosion", aim, 1.2)
 	end
@@ -1270,6 +1283,24 @@ UserInputService.InputBegan:Connect(function(input, processed)
 			return
 		end
 		selectTool(nil)
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.F then
+		-- next gun of the ones this layer owns
+		local owned = string.split((player:GetAttribute("Weapons") :: string?) or "", ",")
+		if #owned > 1 then
+			local at = table.find(owned, currentWeapon().Id) or 1
+			local nextId = owned[at % #owned + 1]
+			task.spawn(function()
+				local ok, success, name = pcall(function()
+					return actionRemote:InvokeServer("EquipWeapon", nextId, "")
+				end)
+				if ok and success then
+					Sfx.Play("Grab")
+					toast(name, true)
+				end
+			end)
+		end
 		return
 	end
 	local number = input.KeyCode.Value - Enum.KeyCode.One.Value + 1

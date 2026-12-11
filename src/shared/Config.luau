@@ -85,7 +85,7 @@ end
 export type Part = {
 	Id: string,
 	Name: string,
-	Kind: string, -- "Rack", "Psu", "Switch", "Gpu", "Turret", "Wheel" or "Hamster"
+	Kind: string, -- "Rack", "Psu", "Switch", "Gpu", "Turret", "Wheel", "Hamster" or "Weapon"
 	Cost: number, -- the rack kit's real price grows with every rack (NextRackCost)
 	Color: Color3,
 	Spec: string, -- short line for the catalog
@@ -544,30 +544,60 @@ end
 -- ── Defense ──────────────────────────────────────────────────────────────
 
 export type Weapon = {
-	Tier: number,
+	Id: string, -- also its crate's part id
+	Tier: number, -- place in the list
+	Look: number, -- 1-10: which of the original guns it is built and sounds like
 	Name: string,
 	Cost: number,
 	Damage: number,
 	FireRate: number, -- shots per second (hold to auto-fire)
 	Range: number,
 	Splash: number, -- 0 = single target
+	Cone: number?, -- scatterguns: half-angle in degrees; every gnome inside it and in range is hit
 	Color: Color3,
 	Level: number, -- Matrix level needed to buy it
+	Hint: string,
 }
 
+-- Guns are bought in the Parts Shop and arrive as crates: pick the crate up and
+-- the gun is yours for good. Own as many as you like and switch with F.
+-- The first ten are the main line, roughly five times stronger each from the
+-- Railgun on, like the gnomes they have to stop; the rest trade that raw
+-- damage for a cone, a blast or reach.
 Config.Weapons = {
-	{ Tier = 1, Name = "Pistol", Cost = 0, Damage = 30, FireRate = 3, Range = 220, Splash = 0, Color = Color3.fromRGB(230, 230, 230), Level = 0 },
-	{ Tier = 2, Name = "SMG", Cost = 600, Damage = 28, FireRate = 9, Range = 200, Splash = 0, Color = Color3.fromRGB(255, 200, 60), Level = 1 },
-	{ Tier = 3, Name = "Battle Rifle", Cost = 6000, Damage = 110, FireRate = 5, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 120, 40), Level = 2 },
-	{ Tier = 4, Name = "Minigun", Cost = 50000, Damage = 100, FireRate = 18, Range = 220, Splash = 0, Color = Color3.fromRGB(255, 60, 60), Level = 3 },
-	{ Tier = 5, Name = "Plasma Cannon", Cost = 400000, Damage = 900, FireRate = 3, Range = 260, Splash = 10, Color = Color3.fromRGB(80, 255, 255), Level = 4 },
-	-- Each tier from here is roughly five times the last, like the gnomes it has to stop
-	{ Tier = 6, Name = "Railgun", Cost = 5000000, Damage = 9000, FireRate = 2, Range = 320, Splash = 0, Color = Color3.fromRGB(120, 160, 255), Level = 5 },
-	{ Tier = 7, Name = "Antimatter Repeater", Cost = 60000000, Damage = 9000, FireRate = 12, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 90, 220), Level = 6 },
-	{ Tier = 8, Name = "Singularity Launcher", Cost = 800000000, Damage = 250000, FireRate = 2.5, Range = 280, Splash = 14, Color = Color3.fromRGB(170, 90, 255), Level = 7 },
-	{ Tier = 9, Name = "Chrono Lance", Cost = 12000000000, Damage = 450000, FireRate = 8, Range = 320, Splash = 0, Color = Color3.fromRGB(130, 220, 255), Level = 8 },
-	{ Tier = 10, Name = "Reality Eraser", Cost = 200000000000, Damage = 6000000, FireRate = 4, Range = 320, Splash = 16, Color = Color3.fromRGB(255, 255, 255), Level = 9 },
+	{ Id = "GunPistol", Look = 1, Name = "Pistol", Cost = 0, Damage = 30, FireRate = 3, Range = 220, Splash = 0, Color = Color3.fromRGB(230, 230, 230), Level = 0, Hint = "The one you came in with." },
+	{ Id = "GunSmg", Look = 2, Name = "SMG", Cost = 600, Damage = 28, FireRate = 9, Range = 200, Splash = 0, Color = Color3.fromRGB(255, 200, 60), Level = 1, Hint = "Fast and cheap." },
+	{ Id = "GunRifle", Look = 3, Name = "Battle Rifle", Cost = 6000, Damage = 110, FireRate = 5, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 120, 40), Level = 2, Hint = "Solid all-rounder." },
+	{ Id = "GunMinigun", Look = 4, Name = "Minigun", Cost = 50000, Damage = 100, FireRate = 18, Range = 220, Splash = 0, Color = Color3.fromRGB(255, 60, 60), Level = 3, Hint = "A lot of bullets." },
+	{ Id = "GunPlasma", Look = 5, Name = "Plasma Cannon", Cost = 400000, Damage = 900, FireRate = 3, Range = 260, Splash = 10, Color = Color3.fromRGB(80, 255, 255), Level = 4, Hint = "Every shot bursts." },
+	{ Id = "GunRail", Look = 6, Name = "Railgun", Cost = 5000000, Damage = 9000, FireRate = 2, Range = 320, Splash = 0, Color = Color3.fromRGB(120, 160, 255), Level = 5, Hint = "Slow, heavy slugs." },
+	{ Id = "GunAntimatter", Look = 7, Name = "Antimatter Repeater", Cost = 60000000, Damage = 9000, FireRate = 12, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 90, 220), Level = 6, Hint = "A railgun that doesn't stop." },
+	{ Id = "GunSingularity", Look = 8, Name = "Singularity Launcher", Cost = 800000000, Damage = 250000, FireRate = 2.5, Range = 280, Splash = 14, Color = Color3.fromRGB(170, 90, 255), Level = 7, Hint = "Small black holes, wide blast." },
+	{ Id = "GunChrono", Look = 9, Name = "Chrono Lance", Cost = 12000000000, Damage = 450000, FireRate = 8, Range = 320, Splash = 0, Color = Color3.fromRGB(130, 220, 255), Level = 8, Hint = "Hits before you fire." },
+	{ Id = "GunEraser", Look = 10, Name = "Reality Eraser", Cost = 200000000000, Damage = 6000000, FireRate = 4, Range = 320, Splash = 16, Color = Color3.fromRGB(255, 255, 255), Level = 9, Hint = "What it hits was never there." },
+	-- Side arms with a job
+	{ Id = "GunShotgun", Look = 2, Name = "Shotgun", Cost = 900, Damage = 90, FireRate = 1.6, Range = 50, Splash = 0, Cone = 12, Color = Color3.fromRGB(235, 170, 110), Level = 1, Hint = "Hits every gnome in a short cone." },
+	{ Id = "GunGrenade", Look = 3, Name = "Grenade Launcher", Cost = 8000, Damage = 260, FireRate = 1.3, Range = 180, Splash = 9, Color = Color3.fromRGB(140, 200, 70), Level = 2, Hint = "Lobs a blast into a crowd." },
+	{ Id = "GunMarksman", Look = 3, Name = "Marksman Rifle", Cost = 60000, Damage = 2600, FireRate = 0.8, Range = 420, Splash = 0, Color = Color3.fromRGB(200, 60, 90), Level = 3, Hint = "One big shot from very far away." },
+	{ Id = "GunFlak", Look = 4, Name = "Flak Cannon", Cost = 500000, Damage = 800, FireRate = 2.5, Range = 60, Splash = 0, Cone = 14, Color = Color3.fromRGB(255, 150, 90), Level = 4, Hint = "A wall of shrapnel. Short cone." },
+	{ Id = "GunRocket", Look = 5, Name = "Rocket Pod", Cost = 6000000, Damage = 9000, FireRate = 1.5, Range = 240, Splash = 12, Color = Color3.fromRGB(255, 220, 80), Level = 5, Hint = "Rockets. Big blast." },
+	{ Id = "GunArc", Look = 7, Name = "Arc Thrower", Cost = 70000000, Damage = 9000, FireRate = 8, Range = 65, Splash = 0, Cone = 18, Color = Color3.fromRGB(90, 200, 255), Level = 6, Hint = "A fan of lightning. Fries whatever is close." },
+	{ Id = "GunGauss", Look = 6, Name = "Gauss Lance", Cost = 900000000, Damage = 1200000, FireRate = 0.7, Range = 450, Splash = 0, Color = Color3.fromRGB(90, 255, 160), Level = 7, Hint = "For the one gnome that has to die now." },
+	{ Id = "GunNova", Look = 9, Name = "Nova Scattergun", Cost = 14000000000, Damage = 1000000, FireRate = 2.5, Range = 75, Splash = 0, Cone = 16, Color = Color3.fromRGB(255, 130, 200), Level = 8, Hint = "A cone of small suns." },
 } :: { Weapon }
+
+local weaponsById: { [string]: Weapon } = {}
+for i, weapon in Config.Weapons do
+	weapon.Tier = i
+	weaponsById[weapon.Id] = weapon
+end
+
+function Config.GetWeapon(id: any): Weapon?
+	if type(id) ~= "string" then
+		return nil
+	end
+	return weaponsById[id]
+end
 
 Config.Armor = {
 	{ Tier = 1, Name = "T-Shirt", Cost = 0, MaxHealth = 100, Level = 0 },
@@ -997,6 +1027,15 @@ do
 	end
 end
 
+-- So do guns: picking the crate up off the pallet is what makes it yours.
+for _, weapon in Config.Weapons do
+	if weapon.Cost > 0 then
+		local part: Part = { Id = weapon.Id, Name = weapon.Name, Kind = "Weapon", Cost = weapon.Cost, Color = weapon.Color, Spec = weapon.Hint, Level = weapon.Level }
+		table.insert(Config.Parts, part)
+		partsById[part.Id] = part
+	end
+end
+
 -- Turrets ship in crates too: order one, carry it out, set it down.
 for i, t in Config.TurretTypes do
 	local part: Part = { Id = t.Id, Name = t.Name, Kind = "Turret", Cost = t.Cost, Color = t.Color, Spec = t.Hint, Level = t.Level or (i - 1) }
@@ -1012,7 +1051,7 @@ function Config.MatrixUnlocks(level: number): string
 			table.insert(names, part.Name)
 		end
 	end
-	for _, list in { Config.CoreTiers, Config.Weapons, Config.Armor } :: { { any } } do
+	for _, list in { Config.CoreTiers, Config.Armor } :: { { any } } do
 		for _, item in list do
 			if item.Level == level and item.Cost > 0 then
 				table.insert(names, item.Name)
