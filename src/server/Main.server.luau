@@ -1,5 +1,6 @@
 --!strict
--- Server entry: player sessions, the money loop, and validated build actions.
+-- Server entry: layers (one datacenter each), the players on them, the money
+-- loop, and validated build actions.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -33,22 +34,76 @@ holdRemote.Name = "Hold"
 holdRemote.Parent = remotes
 remotes.Parent = ReplicatedStorage
 
-type Session = {
+-- A layer is one datacenter: its save, its plot and everything running on it.
+-- Its host owns the save; anyone else standing on it is a co-op partner and
+-- shares its cash, upgrades and raids for as long as they stay.
+type Floor = {
+	Host: Player,
 	Data: DataService.PlayerData,
 	Plot: PlotService.Plot,
 	CanSave: boolean,
-	CashValue: NumberValue,
 	Income: number,
+	Raid: GnomeService.Raid,
+	Defense: TurretService.Defense,
+	Broker: BrokerService.Broker,
+	Members: { Player },
+	Attrs: { [string]: any }, -- HUD values everyone on the layer sees
+	Record: Configuration, -- what the elevator panel lists
+	LastSave: number,
+	Open: boolean,
+}
+
+-- One per player: where they are, and what is in their hands
+type Seat = {
+	Player: Player,
+	Home: Floor?,
+	Floor: Floor?,
+	Hands: BuildService.Hands?,
+	CashValue: NumberValue,
 	LastAction: number,
 	LastShot: number,
-	Raid: GnomeService.Raid,
+	Riding: boolean,
+}
+
+-- What an action handler gets: the player, and the layer they are standing on
+type Session = {
+	Player: Player,
+	Seat: Seat,
+	Floor: Floor,
+	Data: DataService.PlayerData,
+	Plot: PlotService.Plot,
 	Defense: TurretService.Defense,
 	Hands: BuildService.Hands,
 	Broker: BrokerService.Broker,
+	Raid: GnomeService.Raid,
 }
 
-local sessions: { [Player]: Session } = {}
+local seats: { [Player]: Seat } = {}
+local floors: { [Floor]: boolean } = {}
 
+local floorRecords = Instance.new("Folder")
+floorRecords.Name = "Floors"
+floorRecords.Parent = ReplicatedStorage
+
+local function sessionOf(player: Player): Session?
+	local seat = seats[player]
+	local floor = seat and seat.Floor
+	local hands = seat and seat.Hands
+	if not seat or not floor or not hands then
+		return nil
+	end
+	return {
+		Player = player,
+		Seat = seat,
+		Floor = floor,
+		Data = floor.Data,
+		Plot = floor.Plot,
+		Defense = floor.Defense,
+		Hands = hands,
+		Broker = floor.Broker,
+		Raid = floor.Raid,
+	}
+end
 
 local function countRacks(data: DataService.PlayerData): number
 	local n = 0
@@ -58,37 +113,72 @@ local function countRacks(data: DataService.PlayerData): number
 	return n
 end
 
-local function refresh(player: Player, session: Session)
-	local data = session.Data
-	local economy = Config.Economy(data.Racks, data.CoreTier, data.Wheels, data.GridWatts, TurretService.Draw(session.Defense))
+local function setAttr(floor: Floor, name: string, value: any)
+	floor.Attrs[name] = value
+	for _, member in floor.Members do
+		member:SetAttribute(name, value)
+	end
+end
+
+local function notify(floor: Floor, message: string, kind: string, only: Player?)
+	for _, member in floor.Members do
+		if not only or member == only then
+			notifyRemote:FireClient(member, message, kind)
+		end
+	end
+end
+
+local function updateRecord(floor: Floor)
+	local record = floor.Record
+	record:SetAttribute("Level", floor.Data.MatrixLevel)
+	record:SetAttribute("Crew", #floor.Members)
+	record:SetAttribute("Raid", floor.Raid.State)
+end
+
+local function refresh(floor: Floor)
+	if not floor.Open then
+		return
+	end
+	local data = floor.Data
+	local economy = Config.Economy(data.Racks, data.CoreTier, data.Wheels, data.GridWatts, TurretService.Draw(floor.Defense))
 	-- Short on power: the GPUs slow down, and so do the turrets
-	TurretService.SetPowerFactor(session.Defense, if economy.Draw > economy.Supply then economy.Supply / economy.Draw else 1)
+	TurretService.SetPowerFactor(floor.Defense, if economy.Draw > economy.Supply then economy.Supply / economy.Draw else 1)
 	local income, load, capacity = economy.Income, economy.Load, economy.Capacity
-	session.Income = income
-	player:SetAttribute("MatrixLevel", data.MatrixLevel)
-	player:SetAttribute("MatrixPaid", data.MatrixPaid)
-	PlotService.RenderMatrix(session.Plot, data.MatrixLevel, data.MatrixPaid)
-	player:SetAttribute("PowerDraw", economy.Draw)
-	player:SetAttribute("PowerSupply", economy.Supply)
-	PlotService.RenderPower(session.Plot, economy.Draw, economy.Supply)
-	player:SetAttribute("CoreTier", session.Data.CoreTier)
-	player:SetAttribute("NetLoad", load)
-	player:SetAttribute("NetCapacity", capacity)
-	PlotService.RenderCore(session.Plot, session.Data.CoreTier, load, capacity)
-	session.CashValue.Value = math.floor(session.Data.Cash)
-	player:SetAttribute("Cash", session.Data.Cash)
-	player:SetAttribute("Income", income)
-	player:SetAttribute("RackCount", countRacks(session.Data))
-	BuildService.Sync(session.Hands)
-	player:SetAttribute("PadCount", Config.PadCount(session.Data.Racks))
-	player:SetAttribute("TurretCount", TurretService.Count(session.Defense))
-	player:SetAttribute("WeaponTier", session.Data.WeaponTier)
-	player:SetAttribute("ArmorTier", session.Data.ArmorTier)
+	floor.Income = income
+	setAttr(floor, "MatrixLevel", data.MatrixLevel)
+	setAttr(floor, "MatrixPaid", data.MatrixPaid)
+	PlotService.RenderMatrix(floor.Plot, data.MatrixLevel, data.MatrixPaid)
+	setAttr(floor, "PowerDraw", economy.Draw)
+	setAttr(floor, "PowerSupply", economy.Supply)
+	PlotService.RenderPower(floor.Plot, economy.Draw, economy.Supply)
+	setAttr(floor, "CoreTier", data.CoreTier)
+	setAttr(floor, "NetLoad", load)
+	setAttr(floor, "NetCapacity", capacity)
+	PlotService.RenderCore(floor.Plot, data.CoreTier, load, capacity)
+	setAttr(floor, "Cash", data.Cash)
+	setAttr(floor, "Income", income)
+	setAttr(floor, "RackCount", countRacks(data))
+	setAttr(floor, "PadCount", Config.PadCount(data.Racks))
+	setAttr(floor, "TurretCount", TurretService.Count(floor.Defense))
+	setAttr(floor, "WeaponTier", data.WeaponTier)
+	setAttr(floor, "ArmorTier", data.ArmorTier)
+	setAttr(floor, "Crew", #floor.Members)
+	for _, member in floor.Members do
+		local seat = seats[member]
+		if seat then
+			seat.CashValue.Value = math.floor(data.Cash)
+			if seat.Hands then
+				BuildService.Sync(seat.Hands)
+			end
+		end
+	end
+	updateRecord(floor)
 end
 
 -- ── Gear ─────────────────────────────────────────────────────────────────
 
-local function giveWeapon(player: Player, session: Session)
+-- Everyone on a layer carries that layer's gun and wears its armour
+local function giveWeapon(player: Player, data: DataService.PlayerData)
 	local character = player.Character
 	local backpack = player:FindFirstChildOfClass("Backpack")
 	if not backpack then
@@ -104,16 +194,16 @@ local function giveWeapon(player: Player, session: Session)
 			end
 		end
 	end
-	local tool = CombatService.BuildTool(Config.Weapons[session.Data.WeaponTier])
+	local tool = CombatService.BuildTool(Config.Weapons[data.WeaponTier])
 	tool.Parent = if equipped and character then character else backpack
 end
 
-local function applyArmor(player: Player, session: Session)
+local function applyArmor(player: Player, data: DataService.PlayerData)
 	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	if not humanoid or humanoid.Health <= 0 then
 		return
 	end
-	local maxHealth = Config.Armor[session.Data.ArmorTier].MaxHealth
+	local maxHealth = Config.Armor[data.ArmorTier].MaxHealth
 	local missing = humanoid.MaxHealth - humanoid.Health
 	humanoid.MaxHealth = maxHealth
 	humanoid.Health = math.max(maxHealth - missing, 1)
@@ -125,6 +215,240 @@ local function spend(session: Session, cost: number): (boolean, string?)
 	end
 	session.Data.Cash -= cost
 	return true
+end
+
+-- ── Layers ───────────────────────────────────────────────────────────────
+
+local function fx(kind: string, ...: any)
+	fxRemote:FireAllClients(kind, ...)
+end
+
+-- A crate onto the layer's pallet, whoever (if anyone) is there to see it
+local function storePart(floor: Floor, partId: string): boolean
+	for _, member in floor.Members do
+		local seat = seats[member]
+		if seat and seat.Hands then
+			return BuildService.Store(seat.Hands, partId)
+		end
+	end
+	local data = floor.Data
+	if #data.Stock >= Config.Build.StockMax + 8 or not Config.GetPart(partId) then
+		return false
+	end
+	table.insert(data.Stock, partId)
+	PlotService.RenderStock(floor.Plot, data.Stock)
+	return true
+end
+
+local function openFloor(host: Player, data: DataService.PlayerData, canSave: boolean): Floor
+	local plot = PlotService.Create(host)
+	for slot, rack in data.Racks do
+		PlotService.RenderRack(plot, slot, rack)
+	end
+	PlotService.RefreshPads(plot, data.Racks)
+	PlotService.RenderStock(plot, data.Stock)
+	for key, wheel in data.Wheels do
+		PlotService.RenderWheel(plot, key, wheel)
+	end
+	PlotService.RefreshWheelPads(plot, data.Wheels)
+
+	local record = Instance.new("Configuration")
+	record.Name = tostring(plot.Index)
+	record:SetAttribute("Index", plot.Index)
+	record:SetAttribute("Host", host.UserId)
+	record:SetAttribute("HostName", host.Name)
+
+	local floor: Floor
+	local function set(name: string, value: any)
+		setAttr(floor, name, value)
+	end
+	local function tell(message: string, kind: string, only: Player?)
+		notify(floor, message, kind, only)
+	end
+	local defense = TurretService.New(host, plot.Origin, plot.Model, data.Turrets, fx)
+	floor = {
+		Host = host,
+		Data = data,
+		Plot = plot,
+		CanSave = canSave,
+		Income = 0,
+		Raid = nil :: any,
+		Defense = defense,
+		Broker = nil :: any,
+		Members = {},
+		Attrs = {},
+		Record = record,
+		LastSave = 0,
+		Open = true,
+	}
+	floor.Raid = GnomeService.Start({
+		Set = set,
+		Targets = function()
+			return floor.Members
+		end,
+		Origin = plot.Origin,
+		Parent = plot.Model,
+		GetRacks = function()
+			return data.Racks
+		end,
+		RacksChanged = function(slot)
+			local seat = seats[floor.Members[1]]
+			if seat and seat.Hands then
+				BuildService.Render(seat.Hands, slot)
+			elseif data.Racks[slot] then
+				PlotService.RenderRack(plot, slot, data.Racks[slot])
+			end
+			refresh(floor)
+		end,
+		StorePart = function(partId)
+			return storePart(floor, partId)
+		end,
+		AddCash = function(amount)
+			data.Cash += amount
+			refresh(floor)
+		end,
+		Notify = tell,
+		Fx = fx,
+		GetTurrets = function()
+			return defense.Turrets
+		end,
+		DamageTurret = function(turret, amount)
+			TurretService.Damage(defense, turret, amount)
+		end,
+		RaidEnded = function()
+			TurretService.RepairAll(defense)
+		end,
+	})
+	TurretService.SetRaid(defense, floor.Raid)
+	floor.Broker = BrokerService.Start({
+		Set = set,
+		Origin = plot.Origin,
+		Parent = plot.Model,
+		IsCalm = function()
+			return floor.Raid.State == "Calm" and floor.Raid.Count <= 0 and #floor.Members > 0
+		end,
+		GetLevel = function()
+			return data.MatrixLevel
+		end,
+		GetCash = function()
+			return data.Cash
+		end,
+		TakeCash = function(amount)
+			data.Cash -= amount
+			refresh(floor)
+		end,
+		Deliver = function(partId)
+			return storePart(floor, partId)
+		end,
+		Notify = tell,
+	})
+	floors[floor] = true
+	updateRecord(floor)
+	record.Parent = floorRecords
+	return floor
+end
+
+-- Step onto a layer: its numbers on your HUD, its gear in your hands
+local function enter(seat: Seat, floor: Floor)
+	local player = seat.Player
+	table.insert(floor.Members, player)
+	seat.Floor = floor
+	player:SetAttribute("PlotOrigin", floor.Plot.Origin.Position)
+	player:SetAttribute("FloorOwner", floor.Host.UserId)
+	player:SetAttribute("OnFloor", floor.Plot.Index)
+	player:SetAttribute("Grabbed", 0)
+	for name, value in floor.Attrs do
+		player:SetAttribute(name, value)
+	end
+	local hands = BuildService.New(player, floor.Plot, floor.Data, {
+		Changed = function()
+			refresh(floor)
+		end,
+		Notify = function(message, kind)
+			notifyRemote:FireClient(player, message, kind)
+		end,
+		HoldDone = function(key, again, message, ok)
+			holdRemote:FireClient(player, key, again, message, ok)
+		end,
+	})
+	hands.Defense = floor.Defense
+	seat.Hands = hands
+	refresh(floor)
+end
+
+-- Step off it: whatever you were carrying stays behind on its pallet
+local function leave(seat: Seat)
+	local floor, hands = seat.Floor, seat.Hands
+	seat.Floor = nil
+	seat.Hands = nil
+	if hands then
+		BuildService.Stop(hands)
+		PlotService.RenderCarry(seat.Player.Character, {})
+	end
+	if floor then
+		local at = table.find(floor.Members, seat.Player)
+		if at then
+			table.remove(floor.Members, at)
+		end
+		if floor.Open then
+			PlotService.RenderStock(floor.Plot, floor.Data.Stock)
+			refresh(floor)
+		end
+	end
+end
+
+-- Stand the player's character on their layer and kit it out
+local function place(seat: Seat, atElevator: boolean)
+	local floor, hands = seat.Floor, seat.Hands
+	local player = seat.Player
+	local character = player.Character
+	if not floor or not hands or not character then
+		return
+	end
+	character:PivotTo(if atElevator then PlotService.ElevatorCFrame(floor.Plot) else PlotService.SpawnCFrame(floor.Plot))
+	giveWeapon(player, floor.Data)
+	applyArmor(player, floor.Data)
+	BuildService.OnCharacter(hands, character)
+end
+
+local function sendTo(seat: Seat, floor: Floor, atElevator: boolean)
+	leave(seat)
+	enter(seat, floor)
+	place(seat, atElevator)
+end
+
+-- Shuts a layer down. Partners are sent back to their own; the caller saves.
+local function closeFloor(floor: Floor)
+	if not floor.Open then
+		return
+	end
+	BrokerService.Stop(floor.Broker)
+	GnomeService.Stop(floor.Raid) -- hands stolen GPUs back before saving
+	for _, member in table.clone(floor.Members) do
+		local seat = seats[member]
+		if seat then
+			local home = seat.Home
+			if member ~= floor.Host and home and home.Open then
+				notifyRemote:FireClient(member, `{floor.Host.Name}'s layer is gone. Back to your own.`, "alert")
+				sendTo(seat, home, true)
+			else
+				leave(seat) -- carried parts go back on the pallet
+			end
+		end
+	end
+	floor.Open = false
+	floors[floor] = nil
+	floor.Record:Destroy()
+	TurretService.Stop(floor.Defense)
+	PlotService.Destroy(floor.Plot)
+end
+
+local function saveFloor(floor: Floor): boolean
+	if not floor.CanSave then
+		return false
+	end
+	floor.LastSave = os.clock()
+	return DataService.Save(floor.Host, floor.Data)
 end
 
 -- Each action returns (success, message)
@@ -246,7 +570,7 @@ function actions.PlaceTurret(session, typeId, at)
 		return false, blocked
 	end
 	-- Turrets are bought at the computer and arrive as crates: you place the one you carry
-	local root = session.Plot.Owner.Character and session.Plot.Owner.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local root = session.Player.Character and session.Player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local spot = session.Plot.Origin * Vector3.new(x, 3, z)
 	if not root or (root.Position - spot).Magnitude > 70 then
 		return false, "Get closer"
@@ -302,12 +626,14 @@ function actions.BuyWeapon(session)
 		return false, err
 	end
 	session.Data.WeaponTier = nextTier
-	giveWeapon(session.Plot.Owner, session)
+	for _, member in session.Floor.Members do
+		giveWeapon(member, session.Data)
+	end
 	return true, `Got the {weapon.Name}!`
 end
 
 function actions.BrokerBuy(session, index)
-	return BrokerService.Buy(session.Broker, index)
+	return BrokerService.Buy(session.Broker, index, session.Player)
 end
 
 function actions.BuyArmor(session)
@@ -327,12 +653,226 @@ function actions.BuyArmor(session)
 		return false, err
 	end
 	session.Data.ArmorTier = nextTier
-	applyArmor(session.Plot.Owner, session)
+	for _, member in session.Floor.Members do
+		applyArmor(member, session.Data)
+	end
 	return true, `Suited up in {armor.Name}! ({armor.MaxHealth} HP)`
 end
 
+-- ── Elevator, saving, starting over ──────────────────────────────────────
+
+-- Co-op is by invitation: you ask at the elevator, and the layer's host has to
+-- say yes before the doors close.
+type Request = { Target: Floor, Expires: number }
+local requests: { [Player]: Request } = {}
+
+local function mayEnter(player: Player, floor: Floor): (boolean, string?)
+	if floor.Host == player then
+		return true
+	end
+	if #floor.Members >= Config.Elevator.MaxCrew then
+		return false, "That layer is full"
+	end
+	return true
+end
+
+local function atElevator(player: Player, floor: Floor): BasePart?
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid or humanoid.Health <= 0 then
+		return nil
+	end
+	if (root.Position - PlotService.ElevatorCFrame(floor.Plot).Position).Magnitude > Config.Elevator.Reach + 8 then
+		return nil
+	end
+	return root
+end
+
+-- Doors close, music plays, and half way through you change layers
+local function startRide(seat: Seat, goal: Floor): boolean
+	local player, from, hands = seat.Player, seat.Floor, seat.Hands
+	local root = if from then atElevator(player, from) else nil
+	if seat.Riding or not from or not hands or not root or from == goal then
+		return false
+	end
+	local seconds = Config.Elevator.RideSeconds
+	seat.Riding = true
+	BuildService.StopHold(hands)
+	local shield = Instance.new("ForceField")
+	shield.Visible = false
+	shield.Parent = player.Character
+	root.Anchored = true
+	fxRemote:FireClient(player, "Ride", from.Plot.Index, goal.Plot.Index, seconds, goal.Host.Name)
+	task.delay(seconds * 0.5, function()
+		if seats[player] ~= seat or seat.Floor ~= from then
+			return
+		end
+		if goal.Open and mayEnter(player, goal) then
+			sendTo(seat, goal, true)
+			if goal.Host ~= player then
+				notify(goal, `{player.Name} stepped out of the elevator. You share this datacenter now.`, "good")
+			elseif seat.Home == goal then
+				notifyRemote:FireClient(player, "Home again.", "good")
+			end
+		else
+			notifyRemote:FireClient(player, "The elevator shudders and comes back. That layer is closed.", "bad")
+		end
+	end)
+	task.delay(seconds, function()
+		seat.Riding = false
+		shield:Destroy()
+		if root.Parent then
+			root.Anchored = false
+		end
+	end)
+	return true
+end
+
+-- The elevator: slot is the user id of the layer's host. Home is always a
+-- straight ride; anyone else's layer is a request its host has to accept.
+function actions.Ride(session, hostId)
+	local seat, player, from = session.Seat, session.Player, session.Floor
+	if seat.Riding then
+		return false, nil
+	end
+	local target: Floor? = nil
+	for floor in floors do
+		if tostring(floor.Host.UserId) == hostId then
+			target = floor
+		end
+	end
+	if not target then
+		return false, "That layer is gone"
+	end
+	if target == from then
+		return false, "You're already on that layer"
+	end
+	if not atElevator(player, from) then
+		return false, "Step into the elevator first"
+	end
+	local ok, why = mayEnter(player, target)
+	if not ok then
+		return false, why
+	end
+	local host = target.Host
+	if host == player or host.UserId < 0 then -- (Studio's stand-in neighbours wave everyone in)
+		requests[player] = nil
+		return startRide(seat, target), nil
+	end
+	local pending = requests[player]
+	if pending and pending.Target == target and os.clock() < pending.Expires then
+		return false, `Still waiting for {host.Name} to answer`
+	end
+	requests[player] = { Target = target, Expires = os.clock() + Config.Elevator.AskSeconds }
+	fxRemote:FireClient(host, "JoinAsk", player.UserId, player.Name, Config.Elevator.AskSeconds)
+	return true, `Asked {host.Name} to let you in. Stay in the elevator...`
+end
+
+-- The host's answer to a join request: slot is the asker's user id, extra "Yes" or "No"
+function actions.Answer(session, guestId, answer)
+	local host, home = session.Player, session.Seat.Home
+	local guest: Player? = nil
+	for asker, request in requests do
+		if tostring(asker.UserId) == guestId and request.Target == home then
+			guest = asker
+		end
+	end
+	local request = if guest then requests[guest] else nil
+	local seat = if guest then seats[guest] else nil
+	if not guest or not request or not seat or not home then
+		return false, "They stopped waiting"
+	end
+	requests[guest] = nil
+	if answer ~= "Yes" then
+		notifyRemote:FireClient(guest, `{host.Name} said no.`, "bad")
+		return true, `Turned {guest.Name} away`
+	end
+	if os.clock() > request.Expires then
+		return false, "They stopped waiting"
+	end
+	local ok, why = mayEnter(guest, home)
+	if not ok then
+		notifyRemote:FireClient(guest, why or "That layer is closed", "bad")
+		return false, why
+	end
+	if not startRide(seat, home) then
+		notifyRemote:FireClient(guest, `{host.Name} said yes, but you had left the elevator. Ask again from inside.`, "bad")
+		return false, `{guest.Name} walked away from the elevator`
+	end
+	return true, `{guest.Name} is on the way up`
+end
+
+-- The host sends every partner back to their own layer
+function actions.Dismiss(session)
+	local home = session.Seat.Home
+	if not home then
+		return false, "Bad request"
+	end
+	local sent = 0
+	for _, member in table.clone(home.Members) do
+		local seat = seats[member]
+		if member ~= home.Host and seat and seat.Home and seat.Home.Open and not seat.Riding then
+			notifyRemote:FireClient(member, `{home.Host.Name} sent you home.`, "alert")
+			sendTo(seat, seat.Home, true)
+			sent += 1
+		end
+	end
+	if sent == 0 then
+		return false, "There is nobody to send home"
+	end
+	return true, "Your layer is yours alone again"
+end
+
+function actions.Save(session)
+	local home = session.Seat.Home
+	if not home or home ~= session.Floor then
+		return false, "Only its owner can save this layer. Your own is saved on your own."
+	end
+	if not home.CanSave then
+		return false, "Saving is unavailable in this session"
+	end
+	if os.clock() - home.LastSave < 6 then
+		return false, "Just saved. Give it a few seconds."
+	end
+	if saveFloor(home) then
+		return true, "Progress saved."
+	end
+	return false, "The save didn't go through. Try again."
+end
+
+local resetFloor: (Seat) -> ()
+
+-- Starting over: everything on your layer is wiped. The client asks twice.
+function actions.Reset(session, confirm)
+	local home = session.Seat.Home
+	if not home or home ~= session.Floor then
+		return false, "You can only reset your own layer, from your own layer"
+	end
+	if confirm ~= "RESET" or session.Seat.Riding then
+		return false, "Bad request"
+	end
+	task.defer(resetFloor, session.Seat)
+	return true, "Wiping everything..."
+end
+
+function resetFloor(seat: Seat)
+	local player, old = seat.Player, seat.Home
+	if not old or not old.Open or seats[player] ~= seat then
+		return
+	end
+	local canSave = old.CanSave
+	closeFloor(old)
+	local fresh = openFloor(player, DataService.Default(), canSave)
+	seat.Home = fresh
+	player:SetAttribute("HomeFloor", fresh.Plot.Index)
+	enter(seat, fresh)
+	place(seat, false)
+	task.spawn(saveFloor, fresh)
+	notifyRemote:FireClient(player, "Progress reset. One rack, a little cash, and the gnomes don't know you yet.", "alert")
+end
+
 actionRemote.OnServerInvoke = function(player: Player, actionName: any, slot: any, extra: any)
-	local session = sessions[player]
+	local session = sessionOf(player)
 	if not session then
 		return false, "Still loading..."
 	end
@@ -344,30 +884,27 @@ actionRemote.OnServerInvoke = function(player: Player, actionName: any, slot: an
 		return false, "Bad request"
 	end
 	local now = os.clock()
-	if now - session.LastAction < 0.1 then
+	if now - session.Seat.LastAction < 0.1 then
 		return false, nil
 	end
-	session.LastAction = now
+	session.Seat.LastAction = now
 
 	local ok, message = handler(session, slot, extra)
 	if ok then
-		refresh(player, session)
+		refresh(session.Floor)
 	end
 	return ok, message
 end
 
-local function moveToPlot(player: Player, character: Model)
-	local session = sessions[player]
-	if not session then
+local function onCharacter(player: Player, character: Model)
+	local seat = seats[player]
+	if not seat then
 		return
 	end
 	character:WaitForChild("HumanoidRootPart", 5)
 	task.wait()
-	character:PivotTo(PlotService.SpawnCFrame(session.Plot))
 	player:WaitForChild("Backpack", 5)
-	giveWeapon(player, session)
-	applyArmor(player, session)
-	BuildService.OnCharacter(session.Hands, character)
+	place(seat, false)
 end
 
 local function onPlayerAdded(player: Player)
@@ -379,12 +916,6 @@ local function onPlayerAdded(player: Player)
 		warn(`[Data] {player.Name}'s progress will not be saved this session.`)
 	end
 
-	local plot = PlotService.Create(player)
-	for slot, rack in data.Racks do
-		PlotService.RenderRack(plot, slot, rack)
-	end
-	PlotService.RefreshPads(plot, data.Racks)
-
 	local leaderstats = Instance.new("Folder")
 	leaderstats.Name = "leaderstats"
 	local cashValue = Instance.new("NumberValue")
@@ -392,126 +923,41 @@ local function onPlayerAdded(player: Player)
 	cashValue.Parent = leaderstats
 	leaderstats.Parent = player
 
-	local session: Session
-	local fx = function(kind, ...)
-		fxRemote:FireAllClients(kind, ...)
-	end
-	local defense = TurretService.New(player, plot.Origin, plot.Model, data.Turrets, fx)
-	local hands = BuildService.New(player, plot, data, {
-		Changed = function()
-			if session then
-				refresh(player, session)
-			end
-		end,
-		Notify = function(message, kind)
-			notifyRemote:FireClient(player, message, kind)
-		end,
-		HoldDone = function(key, again, message, ok)
-			holdRemote:FireClient(player, key, again, message, ok)
-		end,
-	})
-	hands.Defense = defense
-	local raid = GnomeService.Start({
-		Owner = player,
-		Origin = plot.Origin,
-		Parent = plot.Model,
-		GetRacks = function()
-			return data.Racks
-		end,
-		RacksChanged = function(slot)
-			BuildService.Render(hands, slot)
-			refresh(player, session)
-		end,
-		StorePart = function(partId)
-			return BuildService.Store(hands, partId)
-		end,
-		AddCash = function(amount)
-			data.Cash += amount
-			refresh(player, session)
-		end,
-		Notify = function(message, kind)
-			notifyRemote:FireClient(player, message, kind)
-		end,
-		Fx = fx,
-		GetTurrets = function()
-			return defense.Turrets
-		end,
-		DamageTurret = function(turret, amount)
-			TurretService.Damage(defense, turret, amount)
-		end,
-		RaidEnded = function()
-			TurretService.RepairAll(defense)
-		end,
-	})
-	TurretService.SetRaid(defense, raid)
-	local broker = BrokerService.Start({
-		Owner = player,
-		Origin = plot.Origin,
-		Parent = plot.Model,
-		IsCalm = function()
-			return raid.State == "Calm" and raid.Count <= 0
-		end,
-		GetLevel = function()
-			return data.MatrixLevel
-		end,
-		GetCash = function()
-			return data.Cash
-		end,
-		TakeCash = function(amount)
-			data.Cash -= amount
-			if session then
-				refresh(player, session)
-			end
-		end,
-		Deliver = function(partId)
-			return BuildService.Store(hands, partId)
-		end,
-		Notify = function(message, kind)
-			notifyRemote:FireClient(player, message, kind)
-		end,
-	})
-	session = {
-		Data = data,
-		Plot = plot,
-		CanSave = canSave,
+	local home = openFloor(player, data, canSave)
+	local seat: Seat = {
+		Player = player,
+		Home = home,
+		Floor = nil,
+		Hands = nil,
 		CashValue = cashValue,
-		Income = 0,
 		LastAction = 0,
 		LastShot = 0,
-		Raid = raid,
-		Defense = defense,
-		Hands = hands,
-		Broker = broker,
+		Riding = false,
 	}
-	sessions[player] = session
-	refresh(player, session)
+	seats[player] = seat
+	player:SetAttribute("HomeFloor", home.Plot.Index)
+	enter(seat, home)
 
 	player.CharacterAdded:Connect(function(character)
 		local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
 		if humanoid then
 			humanoid.Died:Connect(function()
-				BuildService.StopHold(hands)
-				BuildService.DropCable(hands)
+				local hands = seat.Hands
+				if hands then
+					BuildService.StopHold(hands)
+					BuildService.DropCable(hands)
+				end
 				task.wait(Players.RespawnTime)
-				if player.Parent and sessions[player] == session then
+				if player.Parent and seats[player] == seat then
 					player:LoadCharacter()
 				end
 			end)
 		end
-		moveToPlot(player, character)
+		onCharacter(player, character)
 	end)
-	-- Only spawn once the warehouse floor exists (see CharacterAutoLoads below)
 	player:LoadCharacter()
 end
 
-local function saveSession(player: Player, session: Session)
-	if session.CanSave then
-		DataService.Save(player, session.Data)
-	end
-end
-
--- Characters are spawned by hand after the plot is built; otherwise the first
--- spawn happens while data is still loading and drops into the void.
 Players.CharacterAutoLoads = false
 
 Players.PlayerAdded:Connect(onPlayerAdded)
@@ -520,27 +966,35 @@ for _, player in Players:GetPlayers() do
 end
 
 Players.PlayerRemoving:Connect(function(player)
-	local session = sessions[player]
-	if not session then
+	local seat = seats[player]
+	if not seat then
 		return
 	end
-	sessions[player] = nil
-	BrokerService.Stop(session.Broker)
-	GnomeService.Stop(session.Raid) -- hands stolen GPUs back before saving
-	BuildService.Stop(session.Hands) -- carried parts go back on the pallet
-	TurretService.Stop(session.Defense)
-	PlotService.Destroy(session.Plot)
-	saveSession(player, session)
+	requests[player] = nil
+	leave(seat) -- off whichever layer they were on
+	local home = seat.Home
+	if home then
+		closeFloor(home)
+	end
+	seats[player] = nil
+	if home then
+		saveFloor(home)
+	end
 end)
 
 game:BindToClose(function()
 	local pending = 0
-	for player, session in sessions do
-		GnomeService.Stop(session.Raid)
-		BuildService.Stop(session.Hands)
+	for floor in floors do
+		GnomeService.Stop(floor.Raid)
+		for _, member in floor.Members do
+			local seat = seats[member]
+			if seat and seat.Hands then
+				BuildService.Stop(seat.Hands)
+			end
+		end
 		pending += 1
 		task.spawn(function()
-			saveSession(player, session)
+			saveFloor(floor)
 			pending -= 1
 		end)
 	end
@@ -550,81 +1004,111 @@ game:BindToClose(function()
 	end
 end)
 
--- Hold-to-work: assembling racks, pushing parts in, pulling them out
 holdRemote.OnServerEvent:Connect(function(player: Player, command: any, action: any, slot: any, bay: any)
-	local session = sessions[player]
-	if not session then
+	local seat = seats[player]
+	local hands = seat and seat.Hands
+	if not seat or not hands or seat.Riding then
 		return
 	end
 	if command == "Start" then
-		BuildService.StartHold(session.Hands, action, slot, bay)
+		BuildService.StartHold(hands, action, slot, bay)
 	else
-		BuildService.StopHold(session.Hands)
+		BuildService.StopHold(hands)
 	end
 end)
 
--- Gunfire
 fireRemote.OnServerEvent:Connect(function(player: Player, aim: any, claimed: any)
-	local session = sessions[player]
-	if not session then
+	local seat = seats[player]
+	local floor = seat and seat.Floor
+	if not seat or not floor or seat.Riding then
 		return
 	end
-	local weapon = Config.Weapons[session.Data.WeaponTier]
+	local weapon = Config.Weapons[floor.Data.WeaponTier]
 	local now = os.clock()
-	-- A little slack for network jitter
-	if now - session.LastShot < 0.8 / weapon.FireRate then
+	if now - seat.LastShot < 0.8 / weapon.FireRate then
 		return
 	end
-	session.LastShot = now
-	local from, to = CombatService.Fire({ Player = player, Weapon = weapon, Raid = session.Raid }, aim, claimed)
+	seat.LastShot = now
+	local from, to = CombatService.Fire({ Player = player, Weapon = weapon, Raid = floor.Raid }, aim, claimed)
 	if from and to then
 		fxRemote:FireAllClients("Tracer", player, from, to, weapon.Color, weapon.Splash)
 	end
 end)
 
--- Money loop
+-- A layer with nobody on it sleeps: no income, and its raid clock stands still
 task.spawn(function()
 	while true do
 		task.wait(Config.TickSeconds)
-		for player, session in sessions do
-			if session.Income > 0 then
-				session.Data.Cash += session.Income * Config.TickSeconds
-				refresh(player, session)
+		for floor in floors do
+			if floor.Income > 0 and #floor.Members > 0 then
+				floor.Data.Cash += floor.Income * Config.TickSeconds
+				refresh(floor)
+			else
+				updateRecord(floor)
 			end
 		end
 	end
 end)
 
--- Autosave
 task.spawn(function()
 	while true do
 		task.wait(Config.AutosaveSeconds)
-		for player, session in sessions do
-			task.spawn(saveSession, player, session)
+		for floor in floors do
+			task.spawn(saveFloor, floor)
 		end
 	end
 end)
 
--- Studio-only playtest helpers, callable from the command bar:
---   game.ServerStorage.TycoonDebug:Invoke("Cash", 100000)
---   game.ServerStorage.TycoonDebug:Invoke("FillRacks", 6)   -- racks 2..n built, wired and full of AI Accelerators
---   game.ServerStorage.TycoonDebug:Invoke("Kit", 2)         -- a bare, unwired rack in slot n
---   game.ServerStorage.TycoonDebug:Invoke("Matrix", 5)      -- set the Matrix level
---   game.ServerStorage.TycoonDebug:Invoke("Wheels", 2)      -- n running hamster wheels
---   game.ServerStorage.TycoonDebug:Invoke("Raid")           -- next raid in a few seconds
---   game.ServerStorage.TycoonDebug:Invoke("Turrets")        -- one of every turret, uncabled
---   game.ServerStorage.TycoonDebug:Invoke("Broker")         -- Mr. Nil turns up now
---   game.ServerStorage.TycoonDebug:Invoke("Wave", "BloodMoon") -- next raid is that special wave (needs GPUs running)
---   game.ServerStorage.TycoonDebug:Invoke("Spawn", "Imp")   -- a gnome of that kind (all kinds if nil)
---   game.ServerStorage.TycoonDebug:Invoke("Spawn", "Grimbold") -- a boss: Grimbold, Krumpus, Skullwrench, Malgrim, Zargothrax
+-- ── Weather ──────────────────────────────────────────────────────────────
+-- Special waves are rolled once for the whole server: while one hangs over the
+-- warehouse, every layer's raids are that wave.
+
+local function setWeather(wave: Config.Wave?)
+	local before = workspace:GetAttribute("WorldWave")
+	local id = if wave then wave.Id else ""
+	GnomeService.SetWorldWave(if wave then wave.Id else nil)
+	workspace:SetAttribute("WorldWave", id)
+	if id == before then
+		return
+	end
+	for floor in floors do
+		if wave then
+			notify(floor, `{wave.Name} hangs over every layer. Raids won't be ordinary until it passes.`, "alert")
+		else
+			notify(floor, "The air clears on every layer. Raids are ordinary again.", "good")
+		end
+	end
+end
+
+workspace:SetAttribute("WorldWave", "")
+task.spawn(function()
+	local rng = Random.new()
+	while true do
+		task.wait(Config.WaveRules.Every)
+		setWeather(if rng:NextNumber() < Config.WaveRules.Chance then Config.Waves[rng:NextInteger(1, #Config.Waves)] else nil)
+	end
+end)
+
 if game:GetService("RunService"):IsStudio() then
 	local debug = Instance.new("BindableFunction")
 	debug.Name = "TycoonDebug"
 	debug.OnInvoke = function(command: string, value: any)
 		local player = Players:GetPlayers()[1]
-		local session = player and sessions[player]
+		local session = player and sessionOf(player)
 		if not session then
 			return "no session"
+		end
+		if command == "Weather" then
+			-- the server-wide special wave, by id (nothing: clear skies)
+			setWeather(Config.GetWave(if value then tostring(value) else nil))
+			return "ok"
+		elseif command == "Layer" then
+			-- a stand-in neighbour's layer to ride the elevator to (it lets anyone in)
+			local host: any = { UserId = -(tonumber(value) or 1), Name = "Neighbour" .. tostring(value or 1) }
+			local data = DataService.Default()
+			data.Cash = 5000
+			local floor = openFloor(host, data, false)
+			return floor.Plot.Index
 		end
 		if command == "Cash" then
 			session.Data.Cash += tonumber(value) or 0
@@ -691,8 +1175,13 @@ if game:GetService("RunService"):IsStudio() then
 			PlotService.RefreshWheelPads(session.Plot, session.Data.Wheels)
 		elseif command == "Raid" then
 			session.Raid.NextAt = os.clock() + 2
+		elseif command == "Clear" then
+			-- every gnome on the layer drops dead
+			for _, g in table.clone(session.Raid.Gnomes) do
+				GnomeService.Damage(session.Raid, g, math.huge)
+			end
 		end
-		refresh(player, session)
+		refresh(session.Floor)
 		return "ok"
 	end
 	debug.Parent = game:GetService("ServerStorage")

@@ -15,7 +15,7 @@ local K = Config.Broker
 export type Offer = { Id: string, Price: number, Full: number, Left: number }
 
 export type Hooks = {
-	Owner: Player,
+	Set: (name: string, value: any) -> (), -- a HUD value for everyone on this layer
 	Origin: CFrame,
 	Parent: Instance,
 	IsCalm: () -> boolean, -- no raid running or about to
@@ -122,12 +122,12 @@ local function build(base: CFrame): Model
 end
 
 local function publish(broker: Broker)
-	local owner = broker.Hooks.Owner
+	local set = broker.Hooks.Set
 	if broker.Model then
-		owner:SetAttribute("BrokerOffers", HttpService:JSONEncode(broker.Offers))
-		owner:SetAttribute("BrokerUntil", workspace:GetServerTimeNow() + math.max(broker.LeaveAt - os.clock(), 0))
+		set("BrokerOffers", HttpService:JSONEncode(broker.Offers))
+		set("BrokerUntil", workspace:GetServerTimeNow() + math.max(broker.LeaveAt - os.clock(), 0))
 	else
-		owner:SetAttribute("BrokerOffers", "")
+		set("BrokerOffers", "")
 	end
 end
 
@@ -220,18 +220,18 @@ function BrokerService.Start(hooks: Hooks): Broker
 		Running = true,
 		Rng = Random.new(),
 	}
-	hooks.Owner:SetAttribute("BrokerOffers", "")
+	hooks.Set("BrokerOffers", "")
 	task.spawn(run, broker)
 	return broker
 end
 
-function BrokerService.Buy(broker: Broker, index: any): (boolean, string?)
+function BrokerService.Buy(broker: Broker, index: any, buyer: Player): (boolean, string?)
 	local model = broker.Model
 	local offer = broker.Offers[tonumber(index) or 0]
 	if not model or not offer then
 		return false, "He isn't selling that"
 	end
-	local character = broker.Hooks.Owner.Character
+	local character = buyer.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root or (root.Position - model:GetPivot().Position).Magnitude > K.Reach + 8 then
 		return false, "Stand closer. He doesn't raise his voice."

@@ -53,8 +53,9 @@ field says which level it needs.
 - Code lives in `src/` (`shared` → ReplicatedStorage, `server` → ServerScriptService,
   `client` → StarterPlayerScripts).
 
-**Special waves.** From the third raid on, each raid has a 35% chance of being a special wave: the
-void changes colour, something falls from the sky, a title card names it, and a tag under the threat
+**Special waves.** The weather is rolled for the whole server every 150 seconds, with a 35% chance
+of a special wave. While one is up, every layer's raids are that wave (a layer's first two raids are
+always ordinary): the void changes colour, something falls from the sky, a title card names it, and a tag under the threat
 panel lists its modifiers. Rules are in `Config.Waves`, looks in `src/client/WaveFx.client.luau`.
 
 | Wave | What changes |
@@ -66,6 +67,17 @@ panel lists its modifiers. Rules are in `Config.Waves`, looks in `src/client/Wav
 | Titan March | A third as many, nearly twice the size, x5 health, x4 bounty. The camera thumps. |
 | Undermined | Every gnome burrows up inside the base. Dust haze. |
 | Matrix Glitch | Gnomes skip forward every few seconds; the picture flickers. x2 bounty. |
+
+**Layers and co-op.** Every player's datacenter is its own layer, and each has an elevator booth
+off to the side of the deliveries. Its panel lists every layer on the server. Riding home is
+immediate; asking to join someone else's layer sends its host a prompt, and the doors only close if
+they accept within 30 seconds. Partners share the host's cash, upgrades, gun, armour, raids and
+build work for as long as they stay (up to 4 on a layer), and the host can send them home from the
+panel. Progress on a layer belongs to its host; a partner's own layer sleeps (no income, raid clock
+paused) until they ride back. The elevator music plays inside the cabin and during the ride only.
+
+**Saving.** Progress saves every minute and on leaving. The desk computer's **System** program has
+Save now and Reset progress (asks twice, wipes the layer back to a starter rack).
 
 **Mr. Nil** is a tall man in a suit who sometimes turns up beside the delivery pallet while no raid
 is on (a 30% roll every 50 seconds). He sells up to three kinds of crate from the *next* Matrix level
@@ -115,6 +127,9 @@ game.ServerStorage.TycoonDebug:Invoke("Kit", 2)       -- an empty, unwired rack 
 game.ServerStorage.TycoonDebug:Invoke("Raid")
 game.ServerStorage.TycoonDebug:Invoke("Broker")       -- Mr. Nil turns up now
 game.ServerStorage.TycoonDebug:Invoke("Wave", "Glitch") -- next raid is that special wave
+game.ServerStorage.TycoonDebug:Invoke("Weather", "BloodMoon") -- server-wide special wave (no id: clear)
+game.ServerStorage.TycoonDebug:Invoke("Layer", 1)     -- a stand-in neighbour's layer to ride to
+game.ServerStorage.TycoonDebug:Invoke("Clear")        -- every gnome on your layer drops dead
 game.ServerStorage.TycoonDebug:Invoke("Turrets")      -- one of every turret, not yet cabled
 game.ServerStorage.TycoonDebug:Invoke("Spawn", "Imp") -- one gnome of that kind (every kind if omitted)
 game.ServerStorage.TycoonDebug:Invoke("Spawn", "Krumpus") -- a boss: Grimbold, Krumpus, Skullwrench, Malgrim, Zargothrax

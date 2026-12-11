@@ -584,6 +584,54 @@ function Computer.Init(deps: Deps)
 		end
 	end
 
+	-- System: save now, or wipe the layer and start over
+	do
+		local w = window("System", "System", "Progress also saves by itself every minute, and when you leave.")
+		local save = row(w, 1, Color3.fromRGB(120, 170, 255), "Save")
+		save.Name.Text = "Save progress"
+		save.Detail.Text = "Writes your datacenter to disk right now."
+		save.Price.Text = ""
+		save.Button.Activated:Connect(function()
+			call("Save", "", "Online")
+		end)
+		local reset = row(w, 2, BAD_RED, "Reset...")
+		reset.Name.Text = "Reset progress"
+		reset.Detail.Text = "Wipes racks, cash, upgrades and the Matrix. No undo."
+		reset.Price.Text = ""
+		local armedUntil = 0
+		reset.Button.Activated:Connect(function()
+			if os.clock() < armedUntil then
+				armedUntil = 0
+				reset.Button.Text = "Reset..."
+				call("Reset", "RESET", "Explosion")
+				return
+			end
+			-- asks twice: the second click has to come within a few seconds
+			armedUntil = os.clock() + 4
+			reset.Button.Text = "Really?"
+			setStatus("Click again to erase EVERYTHING on your layer. This cannot be undone.", false)
+			Sfx.Play("Error")
+			task.delay(4, function()
+				if armedUntil ~= 0 and os.clock() >= armedUntil then
+					armedUntil = 0
+					reset.Button.Text = "Reset..."
+				end
+			end)
+		end)
+		w.Refresh = function()
+			local own = player:GetAttribute("OnFloor") == player:GetAttribute("HomeFloor")
+			save.Button.Visible = own
+			reset.Button.Visible = own
+			if not own then
+				save.Detail.Text = "This is a partner's layer. Only they can save it."
+				reset.Detail.Text = "You can only reset your own layer."
+			else
+				save.Detail.Text = "Writes your datacenter to disk right now."
+				reset.Detail.Text = "Wipes racks, cash, upgrades and the Matrix. No undo."
+			end
+		end
+	end
+
 	-- ── Desktop icons and Start menu ─────────────────────────────────────
 	local programs = {
 		{ Id = "Shop", Name = "Parts Shop", Glyph = "$", Color = Color3.fromRGB(255, 220, 90) },
@@ -591,6 +639,7 @@ function Computer.Init(deps: Deps)
 		{ Id = "Turrets", Name = "Turret Depot", Glyph = "+", Color = Color3.fromRGB(255, 120, 120) },
 		{ Id = "Hamsters", Name = "Hamster Mart", Glyph = "@", Color = Color3.fromRGB(255, 170, 80) },
 		{ Id = "Matrix", Name = "MATRIX.EXE", Glyph = "M", Color = Color3.fromRGB(60, 255, 120) },
+		{ Id = "System", Name = "System", Glyph = "S", Color = Color3.fromRGB(150, 190, 255) },
 	}
 	for i, program in programs do
 		local icon = make("TextButton", {

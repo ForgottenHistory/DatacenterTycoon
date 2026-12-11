@@ -21,6 +21,7 @@ local SOUNDS: { [string]: Def } = {
 	Assemble = { Id = 72335811941794, Volume = 0.6 }, -- one step of putting a rack kit together
 	Online = { Id = 111088754271636, Volume = 0.55 }, -- income went up
 	Hum = { Id = 71886136231355, Volume = 0.1 }, -- server room ambience
+	ElevatorMusic = { Id = 137108680574992, Volume = 0.4 }, -- loops inside the elevator only
 	-- combat
 	Pistol = { Id = 93141320751580, Volume = 0.5, Gap = 0.04 },
 	Sentry = { Id = 127179800924248, Volume = 0.45, Gap = 0.05 },

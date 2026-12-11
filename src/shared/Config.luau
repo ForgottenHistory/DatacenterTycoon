@@ -701,9 +701,21 @@ Config.Waves = {
 		Blink = 11, Health = 0.8, Bounty = 2, Tint = Color3.fromRGB(60, 255, 130), TintMaterial = Enum.Material.ForceField,
 	},
 } :: { Wave }
+-- The weather is rolled for the whole server: while a special wave is up,
+-- every floor's raids are that wave.
 Config.WaveRules = {
-	Chance = 0.35, -- that a raid is a special wave
-	FirstRaid = 3, -- never before this raid
+	Every = 150, -- seconds between rolls
+	Chance = 0.35, -- that a roll brings a special wave
+	FirstRaid = 3, -- a floor's first raids are always ordinary
+}
+
+-- The elevator between floors. Each datacenter is a floor; co-op partners share one.
+Config.Elevator = {
+	Spot = Vector3.new(-34, 0, 26), -- on every floor, off to the side of the deliveries
+	Reach = 12,
+	RideSeconds = 9,
+	MaxCrew = 4, -- players on one layer
+	AskSeconds = 30, -- how long a request to join waits for the host
 }
 
 function Config.GetWave(id: any): Wave?

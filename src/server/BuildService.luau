@@ -309,13 +309,22 @@ function BuildService.Render(h: Hands, slot: string)
 		return
 	end
 	PlotService.RenderRack(h.Plot, slot, rack)
-	local hold = h.Hold
-	if hold and hold.Slot == slot then
-		applySlide(h)
-	end
-	if h.Cable then
-		if not cableValid(h) or not attachLive(h) then
-			dropCable(h)
+	-- The rack is a new model now: everyone working on this layer gets their
+	-- half-pushed part and dangling cable put back on it
+	for other in allHands do
+		if other.Plot == h.Plot then
+			local hold = other.Hold
+			if hold and hold.Slot == slot then
+				applySlide(other)
+			end
+			if other.Cable then
+				if not cableValid(other) or not attachLive(other) then
+					dropCable(other)
+					if other ~= h then
+						BuildService.Sync(other)
+					end
+				end
+			end
 		end
 	end
 end

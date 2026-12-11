@@ -228,6 +228,11 @@ local function keyFor(player: Player): string
 	return "player_" .. player.UserId
 end
 
+-- A brand-new save (used when a player resets their progress).
+function DataService.Default(): PlayerData
+	return defaultData()
+end
+
 -- Returns the data and whether it is safe to save it back.
 function DataService.Load(player: Player): (PlayerData, boolean)
 	local ds = store

@@ -7,6 +7,7 @@
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
 local PhysicsService = game:GetService("PhysicsService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
@@ -32,14 +33,15 @@ for _, group in { "Default", "Gnomes", "GnomeLatched" } do
 end
 
 export type Hooks = {
-	Owner: Player,
+	Set: (name: string, value: any) -> (), -- a HUD value for everyone on this layer
+	Targets: () -> { Player }, -- everyone standing on this layer
 	Origin: CFrame,
 	Parent: Instance,
 	GetRacks: () -> { [string]: Config.Rack },
 	RacksChanged: (slot: string) -> (),
 	StorePart: (partId: string) -> boolean, -- put a recovered part on the delivery pallet
 	AddCash: (amount: number) -> (),
-	Notify: (message: string, kind: string) -> (), -- kind: "good" | "bad" | "alert"
+	Notify: (message: string, kind: string, only: Player?) -> (), -- everyone on the layer, or just one of them
 	Fx: (kind: string, ...any) -> (),
 	-- Defenses the gnomes shoot back at: anything with Position and Disabled
 	GetTurrets: () -> { [any]: any },
@@ -74,7 +76,7 @@ export type Gnome = {
 	PathTime: number,
 	Computing: boolean,
 	Agent: { [string]: any },
-	Latch: { Conns: { RBXScriptConnection }, Jumps: number }?, -- riding the player's back
+	Latch: { Conns: { RBXScriptConnection }, Jumps: number, Humanoid: Humanoid, Root: BasePart }?, -- riding a player's back
 	StunUntil: number,
 	Summoned: boolean, -- called up by a boss
 	NextSummon: number,
@@ -96,8 +98,7 @@ export type Raid = {
 	Wave: Config.Wave?, -- the special wave this raid is, if any
 	ForceWave: string?, -- studio testing: the next raid is this wave
 	Boss: Gnome?,
-	Latched: number, -- gnomes on the owner's back right now
-	BaseSpeed: number?, -- the owner's walk speed before they were grabbed
+	Slowed: { [Humanoid]: number }, -- walk speeds of grabbed players, from before they were grabbed
 }
 
 local GnomeService = {}
@@ -128,35 +129,43 @@ local function center(raid: Raid): Vector3
 	return (raid.Hooks.Origin * CFrame.new(0, GROUND_Y, z)).Position
 end
 
-local function ownerRoot(raid: Raid): BasePart?
-	local character = raid.Hooks.Owner.Character
-	if not character then
-		return nil
+-- Everyone the gnomes can go for: alive, and close enough to the racks
+local function targetRoots(raid: Raid): { BasePart }
+	local roots = {}
+	local c = center(raid)
+	for _, player in raid.Hooks.Targets() do
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if humanoid and humanoid.Health > 0 and root and flatDist(root.Position, c) <= R.EscapeRadius then
+			table.insert(roots, root)
+		end
 	end
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not humanoid or humanoid.Health <= 0 or not root then
-		return nil
+	return roots
+end
+
+-- The player a gnome standing at `from` would go for (co-op: the nearest one)
+local function ownerRoot(raid: Raid, from: Vector3?): BasePart?
+	local at = from or center(raid)
+	local best: BasePart? = nil
+	local bestDist = math.huge
+	for _, root in targetRoots(raid) do
+		local d = flatDist(root.Position, at)
+		if d < bestDist then
+			best, bestDist = root, d
+		end
 	end
-	if flatDist(root.Position, center(raid)) > R.EscapeRadius then
-		return nil
-	end
-	return root
+	return best
 end
 
 local function damageOwner(raid: Raid, at: Vector3, radius: number, amount: number)
-	local root = ownerRoot(raid)
-	if not root then
-		return
-	end
-	local dist = (root.Position - at).Magnitude
-	if dist > radius then
-		return
-	end
-	local humanoid = (root.Parent :: Instance):FindFirstChildOfClass("Humanoid")
-	if humanoid then
-		local falloff = if radius > 0 then 1 - 0.5 * (dist / radius) else 1
-		humanoid:TakeDamage(amount * falloff)
+	for _, root in targetRoots(raid) do
+		local dist = (root.Position - at).Magnitude
+		local humanoid = (root.Parent :: Instance):FindFirstChildOfClass("Humanoid")
+		if dist <= radius and humanoid then
+			local falloff = if radius > 0 then 1 - 0.5 * (dist / radius) else 1
+			humanoid:TakeDamage(amount * falloff)
+		end
 	end
 end
 
@@ -1032,24 +1041,45 @@ end
 
 -- ── Grabbing ─────────────────────────────────────────────────────────────
 
-local function ownerHumanoid(raid: Raid): Humanoid?
-	local character = raid.Hooks.Owner.Character
-	return if character then character:FindFirstChildOfClass("Humanoid") else nil
+local function grabbedCount(raid: Raid, humanoid: Humanoid): number
+	local n = 0
+	for _, g in raid.Gnomes do
+		if g.Latch and g.Latch.Humanoid == humanoid then
+			n += 1
+		end
+	end
+	return n
 end
 
-local function applyGrab(raid: Raid)
-	raid.Hooks.Owner:SetAttribute("Grabbed", raid.Latched)
-	local humanoid = ownerHumanoid(raid)
-	if not humanoid then
-		raid.BaseSpeed = nil
-		return
+local function setGrabbed(humanoid: Humanoid, n: number)
+	local player = humanoid.Parent and Players:GetPlayerFromCharacter(humanoid.Parent)
+	if player then
+		player:SetAttribute("Grabbed", n)
 	end
-	if raid.Latched > 0 then
-		raid.BaseSpeed = raid.BaseSpeed or humanoid.WalkSpeed
-		humanoid.WalkSpeed = (raid.BaseSpeed :: number) * Config.Grab.Slow ^ math.min(raid.Latched, 2)
-	elseif raid.BaseSpeed then
-		humanoid.WalkSpeed = raid.BaseSpeed
-		raid.BaseSpeed = nil
+end
+
+-- Each grabbed player is slowed by the gnomes on their own back
+local function applyGrab(raid: Raid)
+	local counts: { [Humanoid]: number } = {}
+	for _, g in raid.Gnomes do
+		if g.Latch then
+			counts[g.Latch.Humanoid] = (counts[g.Latch.Humanoid] or 0) + 1
+		end
+	end
+	for humanoid, base in raid.Slowed do
+		if not counts[humanoid] then
+			raid.Slowed[humanoid] = nil
+			if humanoid.Parent then
+				humanoid.WalkSpeed = base
+			end
+			setGrabbed(humanoid, 0)
+		end
+	end
+	for humanoid, n in counts do
+		local base = raid.Slowed[humanoid] or humanoid.WalkSpeed
+		raid.Slowed[humanoid] = base
+		humanoid.WalkSpeed = base * Config.Grab.Slow ^ math.min(n, 2)
+		setGrabbed(humanoid, n)
 	end
 end
 
@@ -1070,7 +1100,6 @@ local function unlatch(raid: Raid, g: Gnome, thrown: boolean)
 	for _, c in latch.Conns do
 		c:Disconnect()
 	end
-	raid.Latched = math.max(raid.Latched - 1, 0)
 	applyGrab(raid)
 	if not g.Model.Parent then
 		return
@@ -1094,14 +1123,13 @@ local function unlatch(raid: Raid, g: Gnome, thrown: boolean)
 end
 
 local function latch(raid: Raid, g: Gnome, root: BasePart)
-	local humanoid = ownerHumanoid(raid)
+	local humanoid = (root.Parent :: Instance):FindFirstChildOfClass("Humanoid")
 	if g.Latch or not humanoid then
 		return
 	end
-	local slot = raid.Latched
-	local record = { Conns = {} :: { RBXScriptConnection }, Jumps = 0 }
+	local slot = grabbedCount(raid, humanoid)
+	local record = { Conns = {} :: { RBXScriptConnection }, Jumps = 0, Humanoid = humanoid, Root = root }
 	g.Latch = record
-	raid.Latched += 1
 	g.Path = nil
 	g.Root.Anchored = true
 	setGroup(g, "GnomeLatched")
@@ -1124,14 +1152,14 @@ local function latch(raid: Raid, g: Gnome, root: BasePart)
 		end
 	end))
 	applyGrab(raid)
-	raid.Hooks.Notify(`A {g.Kind.Name} is on your back! JUMP to shake it off!`, "alert")
+	raid.Hooks.Notify(`A {g.Kind.Name} is on your back! JUMP to shake it off!`, "alert", Players:GetPlayerFromCharacter(humanoid.Parent :: any))
 end
 
 local function setBoss(raid: Raid, g: Gnome?)
 	raid.Boss = g
-	local owner = raid.Hooks.Owner
-	owner:SetAttribute("BossName", if g then g.Kind.Name else "")
-	owner:SetAttribute("BossHealth", if g then math.clamp(g.Health / g.MaxHealth, 0, 1) else 0)
+	local set = raid.Hooks.Set
+	set("BossName", if g then g.Kind.Name else "")
+	set("BossHealth", if g then math.clamp(g.Health / g.MaxHealth, 0, 1) else 0)
 end
 
 local function remove(raid: Raid, g: Gnome)
@@ -1146,7 +1174,7 @@ local function remove(raid: Raid, g: Gnome)
 	raid.Gnomes[g.Model] = nil
 	raid.Count -= 1
 	g.Model:Destroy()
-	raid.Hooks.Owner:SetAttribute("GnomesLeft", raid.Count + raid.Spawning)
+	raid.Hooks.Set("GnomesLeft", raid.Count + raid.Spawning)
 end
 
 -- Kinds that die with a shriek instead of a squeak
@@ -1325,7 +1353,7 @@ end
 
 local function soldierThink(raid: Raid, g: Gnome)
 	local range = g.Kind.ShotRange or 50
-	local root = ownerRoot(raid)
+	local root = ownerRoot(raid, g.Root.Position)
 	local turret, turretDist = nearestTurret(raid, g.Root.Position, range)
 	local now = os.clock()
 	-- A turret closer than the player draws fire
@@ -1390,7 +1418,7 @@ end
 local function tankThink(raid: Raid, g: Gnome)
 	local now = os.clock()
 	local range = g.Kind.ShotRange or 70
-	local root = ownerRoot(raid)
+	local root = ownerRoot(raid, g.Root.Position)
 	local playerDist = if root then (root.Position - g.Root.Position).Magnitude else math.huge
 
 	-- The player is the priority when close; otherwise go after the network
@@ -1448,16 +1476,18 @@ end
 
 -- Runs you down and climbs on. Slows you and chews until you jump it loose.
 local function grabThink(raid: Raid, g: Gnome, dt: number)
-	local root = ownerRoot(raid)
-	if g.Latch then
-		local humanoid = ownerHumanoid(raid)
-		if not root or not humanoid then
+	local latched = g.Latch
+	if latched then
+		local humanoid = latched.Humanoid
+		local gone = flatDist(latched.Root.Position, center(raid)) > R.EscapeRadius + 40
+		if gone or not latched.Root.Parent or not humanoid.Parent or humanoid.Health <= 0 then
 			unlatch(raid, g, false)
 			return
 		end
 		humanoid:TakeDamage((g.Kind.Grab or 5) * dt)
 		return
 	end
+	local root = ownerRoot(raid, g.Root.Position)
 	if os.clock() < g.StunUntil then
 		stop(g)
 		return
@@ -1658,7 +1688,7 @@ local function burrowSpot(raid: Raid, kind: Config.GnomeKind, near: Vector3?): V
 			end
 		end
 		-- Not up through the desk, the core or the rest of the furniture
-		for _, fixture in { Config.Build.Core, Config.Build.Breaker, Config.Build.Depot, Config.Build.Desk, Config.MatrixSpot } do
+		for _, fixture in { Config.Build.Core, Config.Build.Breaker, Config.Build.Depot, Config.Build.Desk, Config.MatrixSpot, Config.Elevator.Spot } do
 			local at = (raid.Hooks.Origin * CFrame.new(fixture.X, GROUND_Y, fixture.Z)).Position
 			if ok and flatDist(at, spot) < 6 + 1.5 * kind.Scale then
 				ok = false
@@ -1674,17 +1704,17 @@ end
 -- Puts one gnome into the raid: walking in from `at`, or up through the floor.
 -- Always settles one count of raid.Spawning.
 function deploy(raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number, near: Vector3?, summoned: boolean?)
-	local owner = raid.Hooks.Owner
+	local set = raid.Hooks.Set
 	local spot = if kind.Burrow or near then burrowSpot(raid, kind, near) else nil
 	if not spot then
 		raid.Spawning -= 1
 		if near then
 			-- Summoned into sealed ground: it never arrives
-			owner:SetAttribute("GnomesLeft", raid.Count + raid.Spawning)
+			set("GnomesLeft", raid.Count + raid.Spawning)
 			return
 		end
 		spawnGnome(raid, kind, at, compute).Summoned = summoned == true
-		owner:SetAttribute("GnomesLeft", raid.Count + raid.Spawning)
+		set("GnomesLeft", raid.Count + raid.Spawning)
 		return
 	end
 	raid.Hooks.Fx("Burrow", spot, Config.Burrow.Warning, kind.Scale)
@@ -1698,7 +1728,7 @@ function deploy(raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number
 			end
 			g.Root.AssemblyLinearVelocity = Vector3.new(0, 28 + 6 * kind.Scale, 0)
 			raid.Hooks.Fx("Erupt", spot, kind.Scale)
-			owner:SetAttribute("GnomesLeft", raid.Count + raid.Spawning)
+			set("GnomesLeft", raid.Count + raid.Spawning)
 		end
 	end)
 end
@@ -1773,15 +1803,17 @@ local function compose(raid: Raid, compute: number, budgetMult: number): { Confi
 	return list
 end
 
+local worldWave: Config.Wave? = nil
+
 local function launch(raid: Raid, compute: number)
 	raid.RaidNumber += 1
 	local wave: Config.Wave? = Config.GetWave(raid.ForceWave)
 	raid.ForceWave = nil
-	if not wave and raid.RaidNumber >= Config.WaveRules.FirstRaid and raid.Rng:NextNumber() < Config.WaveRules.Chance then
-		wave = Config.Waves[raid.Rng:NextInteger(1, #Config.Waves)]
+	if not wave and raid.RaidNumber >= Config.WaveRules.FirstRaid then
+		wave = worldWave -- the same weather on every floor
 	end
 	raid.Wave = wave
-	raid.Hooks.Owner:SetAttribute("Wave", if wave then wave.Id else "")
+	raid.Hooks.Set("Wave", if wave then wave.Id else "")
 	local list = compose(raid, compute, if wave then wave.Budget or 1 else 1)
 	local c = center(raid)
 	local boss: Config.GnomeKind? = nil
@@ -1823,7 +1855,7 @@ local function launch(raid: Raid, compute: number)
 	end
 
 	raid.Spawning = #list
-	raid.Hooks.Owner:SetAttribute("GnomesLeft", raid.Count + raid.Spawning)
+	raid.Hooks.Set("GnomesLeft", raid.Count + raid.Spawning)
 	task.spawn(function()
 		for i, kind in list do
 			if not raid.Running then
@@ -1840,31 +1872,33 @@ end
 
 local function setState(raid: Raid, state: string)
 	raid.State = state
-	raid.Hooks.Owner:SetAttribute("RaidState", state)
+	raid.Hooks.Set("RaidState", state)
 end
 
 local function direct(raid: Raid)
-	local owner = raid.Hooks.Owner
+	local set = raid.Hooks.Set
 	while raid.Running do
 		task.wait(0.5)
 		if not raid.Running then
 			break
 		end
 		local compute = Config.ComputePower(raid.Hooks.GetRacks())
-		owner:SetAttribute("Compute", compute)
-		owner:SetAttribute("Threat", Config.ThreatLevel(compute))
+		set("Compute", compute)
+		set("Threat", Config.ThreatLevel(compute))
 		local now = os.clock()
 
 		if raid.State == "Calm" then
 			if compute <= 0 then
 				raid.NextAt = nil
-				owner:SetAttribute("RaidAt", 0)
+				set("RaidAt", 0)
 			else
 				if not raid.NextAt then
 					raid.NextAt = now + (if raid.HadRaid then R.Interval else R.FirstDelay)
+				elseif #raid.Hooks.Targets() == 0 then
+					raid.NextAt += 0.5 -- nobody on this layer: the clock stands still
 				end
 				local remaining = (raid.NextAt :: number) - now
-				owner:SetAttribute("RaidAt", Workspace:GetServerTimeNow() + remaining)
+				set("RaidAt", Workspace:GetServerTimeNow() + remaining)
 				if remaining <= R.WarningTime then
 					setState(raid, "Incoming")
 					raid.Hooks.Notify("Gnomes are coming for your GPUs!", "alert")
@@ -1884,7 +1918,7 @@ local function direct(raid: Raid)
 		elseif raid.State == "Active" then
 			if raid.Count <= 0 and raid.Spawning <= 0 then
 				raid.Wave = nil
-				owner:SetAttribute("Wave", "")
+				set("Wave", "")
 				setState(raid, "Calm")
 				raid.NextAt = now + R.Interval
 				raid.Hooks.Notify("Raid over. The gnomes retreat... for now.", "good")
@@ -1915,15 +1949,13 @@ function GnomeService.Start(hooks: Hooks): Raid
 		Wave = nil,
 		ForceWave = nil,
 		Boss = nil,
-		Latched = 0,
-		BaseSpeed = nil,
+		Slowed = {},
 	}
-	hooks.Owner:SetAttribute("Wave", "")
-	hooks.Owner:SetAttribute("BossName", "")
-	hooks.Owner:SetAttribute("BossHealth", 0)
-	hooks.Owner:SetAttribute("Grabbed", 0)
-	hooks.Owner:SetAttribute("RaidState", "Calm")
-	hooks.Owner:SetAttribute("GnomesLeft", 0)
+	hooks.Set("Wave", "")
+	hooks.Set("BossName", "")
+	hooks.Set("BossHealth", 0)
+	hooks.Set("RaidState", "Calm")
+	hooks.Set("GnomesLeft", 0)
 	task.spawn(direct, raid)
 	return raid
 end
@@ -1937,6 +1969,11 @@ function GnomeService.SpawnKind(raid: Raid, id: string, offset: Vector3, compute
 			deploy(raid, kind, center(raid) + offset, compute)
 		end
 	end
+end
+
+-- The special wave every floor's raids are right now (nil: ordinary raids)
+function GnomeService.SetWorldWave(id: string?)
+	worldWave = Config.GetWave(id)
 end
 
 -- Studio testing: the next raid will be this special wave, and starts in a few seconds
@@ -1973,7 +2010,7 @@ function GnomeService.Damage(raid: Raid, g: Gnome, amount: number)
 	g.Health -= amount
 	g.Bar.Size = UDim2.fromScale(math.clamp(g.Health / g.MaxHealth, 0, 1), 1)
 	if raid.Boss == g then
-		raid.Hooks.Owner:SetAttribute("BossHealth", math.clamp(g.Health / g.MaxHealth, 0, 1))
+		raid.Hooks.Set("BossHealth", math.clamp(g.Health / g.MaxHealth, 0, 1))
 	end
 	if g.Health <= 0 then
 		kill(raid, g)

@@ -378,11 +378,16 @@ updateCash()
 
 -- ── Targeting ────────────────────────────────────────────────────────────
 
+-- Whose layer I'm standing on: its things are mine to work on (co-op)
+local function floorOwner(): number
+	return (player:GetAttribute("FloorOwner") :: number?) or player.UserId
+end
+
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
 local function isValidTarget(inst: Instance, tool: Tool): boolean
-	if inst:GetAttribute("Kind") ~= tool.Target or inst:GetAttribute("Owner") ~= player.UserId then
+	if inst:GetAttribute("Kind") ~= tool.Target or inst:GetAttribute("Owner") ~= floorOwner() then
 		return false
 	end
 	if tool.Action == "LayCable" and inst:GetAttribute("Cabled") then
@@ -486,7 +491,7 @@ end
 -- What it costs to wire up the turret with this id (looked up from its model)
 local function turretCableCost(id: string): number
 	for _, model in CollectionService:GetTagged("Turret") do
-		if model:GetAttribute("Slot") == id and model:GetAttribute("Owner") == player.UserId then
+		if model:GetAttribute("Slot") == id and model:GetAttribute("Owner") == floorOwner() then
 			local tt = Config.GetTurret(model:GetAttribute("TurretType"))
 			local x, z = model:GetAttribute("X") :: number?, model:GetAttribute("Z") :: number?
 			if tt and x and z then
@@ -718,7 +723,7 @@ local function handsHover(ray: Ray): (Act?, Instance?)
 		end
 		inst = inst.Parent
 	end
-	if not result or not inst or inst == Workspace or inst:GetAttribute("Owner") ~= player.UserId then
+	if not result or not inst or inst == Workspace or inst:GetAttribute("Owner") ~= floorOwner() then
 		return nil, nil
 	end
 	local act = resolve(inst)
@@ -1030,7 +1035,7 @@ end
 
 local function turretOverlap(lx: number, lz: number, footprint: number): boolean
 	for _, m in CollectionService:GetTagged("Turret") do
-		if m:GetAttribute("Owner") == player.UserId then
+		if m:GetAttribute("Owner") == floorOwner() then
 			local other = Config.GetTurret(m:GetAttribute("TurretType"))
 			local ox, oz = m:GetAttribute("X") :: number?, m:GetAttribute("Z") :: number?
 			if other and ox and oz then

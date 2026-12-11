@@ -394,6 +394,76 @@ function PlotService.RefreshPads(plot: Plot, racks: { [string]: any })
 	end
 end
 
+-- A free-standing elevator booth out in the void: the way to the other floors.
+-- Its open side faces the racks.
+local function elevatorFrame(plot: Plot): CFrame
+	local k = Config.Elevator.Spot
+	return plot.Origin * CFrame.new(k.X, 0, k.Z) * CFrame.Angles(0, -math.pi / 2, 0)
+end
+
+local function buildElevator(plot: Plot)
+	local model = Instance.new("Model")
+	model.Name = "Elevator"
+	local e = elevatorFrame(plot)
+	local steel = Color3.fromRGB(150, 156, 166)
+	local dark = Color3.fromRGB(46, 50, 60)
+	local brass = Color3.fromRGB(214, 176, 92)
+	local floor = makePart("Floor", Vector3.new(9, 0.4, 8), e * CFrame.new(0, 0.2, 0), dark, Enum.Material.DiamondPlate, model)
+	model.PrimaryPart = floor
+	makePart("Back", Vector3.new(9, 11, 0.5), e * CFrame.new(0, 5.9, 3.75), steel, Enum.Material.Metal, model)
+	for _, x in { -4.25, 4.25 } do
+		makePart("Side", Vector3.new(0.5, 11, 8), e * CFrame.new(x, 5.9, 0), steel, Enum.Material.Metal, model)
+		-- the doors stand open, one to each side
+		decor(makePart("Door", Vector3.new(1.6, 9.6, 0.3), e * CFrame.new(x * 0.8, 5.2, -3.85), brass, Enum.Material.Metal, model))
+	end
+	makePart("Roof", Vector3.new(9, 0.5, 8), e * CFrame.new(0, 11.65, 0), steel, Enum.Material.Metal, model)
+	decor(makePart("Header", Vector3.new(9, 1.4, 0.5), e * CFrame.new(0, 10.7, -3.75), dark, Enum.Material.Metal, model))
+	decor(makePart("Rail", Vector3.new(8, 0.25, 0.25), e * CFrame.new(0, 3.6, 3.35), brass, Enum.Material.Metal, model))
+	decor(makePart("Carpet", Vector3.new(7.6, 0.06, 7), e * CFrame.new(0, 0.43, 0), Color3.fromRGB(120, 30, 40), Enum.Material.Fabric, model))
+	local lamp = decor(makePart("Lamp", Vector3.new(5, 0.2, 4), e * CFrame.new(0, 11.3, 0), Color3.fromRGB(255, 236, 190), Enum.Material.Neon, model))
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 226, 170)
+	light.Range = 18
+	light.Brightness = 1.2
+	light.Parent = lamp
+	-- Floor indicator over the door, and the call panel inside
+	local display = decor(makePart("Display", Vector3.new(2.6, 0.9, 0.1), e * CFrame.new(0, 10.7, -4.02), Color3.fromRGB(20, 20, 24), nil, model))
+	local face = Instance.new("SurfaceGui")
+	face.Face = Enum.NormalId.Front
+	face.CanvasSize = Vector2.new(260, 90)
+	face.Parent = display
+	local digits = Instance.new("TextLabel")
+	digits.Size = UDim2.fromScale(1, 1)
+	digits.BackgroundTransparency = 1
+	digits.Font = Enum.Font.Code
+	digits.TextScaled = true
+	digits.TextColor3 = Color3.fromRGB(255, 170, 60)
+	digits.Text = `LAYER {plot.Index}`
+	digits.Parent = face
+	local panel = makePart("Panel", Vector3.new(0.2, 2.2, 1.4), e * CFrame.new(3.9, 4.4, -1.5), dark, Enum.Material.Metal, model)
+	panel.CanCollide = false
+	decor(makePart("Button", Vector3.new(0.1, 0.4, 0.4), e * CFrame.new(3.76, 4.8, -1.5), brass, Enum.Material.Neon, model))
+	local _, label = sign(lamp, `ELEVATOR  -  LAYER {plot.Index}`, Color3.fromRGB(255, 200, 110), 2.4)
+	label.TextSize = 15
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "Elevator"
+	prompt.ObjectText = "Elevator"
+	prompt.ActionText = "Choose a floor"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = Config.Elevator.Reach
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = panel
+	model:SetAttribute("Floor", plot.Index)
+	model:SetAttribute("Owner", plot.Owner.UserId)
+	model:AddTag("Elevator")
+	model.Parent = plot.Model
+end
+
+-- Where a rider stands when the doors open, looking out at the racks
+function PlotService.ElevatorCFrame(plot: Plot): CFrame
+	return elevatorFrame(plot) * CFrame.new(0, 3.6, 0.5)
+end
+
 function PlotService.Create(owner: Player): Plot
 	local index = 1
 	while usedIndices[index] do
@@ -427,8 +497,8 @@ function PlotService.Create(owner: Player): Plot
 		MatrixBands = nil :: any,
 	}
 	buildWarehouse(plot)
+	buildElevator(plot)
 	model.Parent = plotsFolder
-	owner:SetAttribute("PlotOrigin", plot.Origin.Position)
 	return plot
 end
 
