@@ -1,0 +1,174 @@
+--!strict
+-- Turret visuals: heads swing smoothly toward their target (AimAt attribute),
+-- kick back when they fire, flamers spew fire while Firing is set, and the
+-- server's batched TurretShots become tracers, shells and lightning.
+
+local CollectionService = game:GetService("CollectionService")
+local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local Fx = require(script.Parent:WaitForChild("Fx")) :: any
+local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Effects") :: RemoteEvent
+
+local TURN_SPEED = { Sentry = 9, Flamer = 6, AntiTank = 2.2, Tesla = 0 }
+local RECOIL = { Sentry = 0.25, Flamer = 0, AntiTank = 1.1, Tesla = 0 }
+
+type TurretAnim = {
+	Model: Model,
+	Kind: string,
+	Head: Model?,
+	Base: CFrame?, -- the head's rest pivot as the server built it
+	Yaw: number,
+	Droop: number,
+	Recoil: number,
+	NextFlame: number,
+}
+
+local turrets: { [Model]: TurretAnim } = {}
+local rng = Random.new()
+
+local function track(model: Instance)
+	if not model:IsA("Model") or turrets[model] then
+		return
+	end
+	local head = model:WaitForChild("Head", 5) :: Model?
+	turrets[model] = {
+		Model = model,
+		Kind = (model:GetAttribute("TurretType") :: string?) or "Sentry",
+		Head = head,
+		Base = if head then head:GetPivot() else nil,
+		Yaw = 0,
+		Droop = 0,
+		Recoil = 0,
+		NextFlame = 0,
+	}
+end
+
+CollectionService:GetInstanceAddedSignal("Turret"):Connect(function(m)
+	task.spawn(track, m)
+end)
+CollectionService:GetInstanceRemovedSignal("Turret"):Connect(function(m)
+	turrets[m :: Model] = nil
+end)
+for _, m in CollectionService:GetTagged("Turret") do
+	task.spawn(track, m)
+end
+
+local function muzzleOf(t: TurretAnim): Vector3?
+	local head = t.Head
+	local pivot = head and head.PrimaryPart
+	local muzzle = pivot and pivot:FindFirstChild("Muzzle") :: Attachment?
+	return if muzzle then muzzle.WorldPosition else nil
+end
+
+local function flame(from: Vector3, dir: Vector3, range: number)
+	for _ = 1, 2 do
+		local spread = CFrame.Angles(rng:NextNumber(-0.25, 0.25), rng:NextNumber(-0.3, 0.3), 0)
+		local d = (CFrame.lookAt(Vector3.zero, dir) * spread).LookVector
+		local p = Instance.new("Part")
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Material = Enum.Material.Neon
+		p.Shape = Enum.PartType.Ball
+		p.Color = Color3.fromRGB(255, rng:NextInteger(120, 200), 40)
+		p.Size = Vector3.one * 0.6
+		p.CFrame = CFrame.new(from)
+		p.Parent = Fx.Folder()
+		local time = rng:NextNumber(0.35, 0.5)
+		TweenService:Create(p, TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = from + d * range * rng:NextNumber(0.8, 1.05) + Vector3.new(0, 1, 0),
+			Size = Vector3.one * rng:NextNumber(2.5, 3.6),
+			Transparency = 1,
+			Color = Color3.fromRGB(120, 40, 20),
+		}):Play()
+		Debris:AddItem(p, time + 0.05)
+	end
+end
+
+local function lightning(points: { Vector3 })
+	local color = Color3.fromRGB(150, 235, 255)
+	for i = 1, #points - 1 do
+		local a, b = points[i], points[i + 1]
+		local last = a
+		local segments = 5
+		for s = 1, segments do
+			local nextPoint = if s == segments
+				then b
+				else a:Lerp(b, s / segments) + rng:NextUnitVector() * math.min((b - a).Magnitude * 0.08, 1.5)
+			Fx.Tracer(last, nextPoint, color, 0.18)
+			last = nextPoint
+		end
+	end
+end
+
+remote.OnClientEvent:Connect(function(kind: string, shots: any)
+	if kind ~= "TurretShots" then
+		return
+	end
+	for _, shot in shots do
+		local model, turretKind, points = shot[1], shot[2], shot[3]
+		local t = turrets[model]
+		if t then
+			t.Recoil = 1
+		end
+		local from = if t then muzzleOf(t) else nil
+		if not from then
+			continue
+		end
+		if turretKind == "Tesla" then
+			points[1] = from
+			lightning(points)
+		elseif turretKind == "AntiTank" then
+			Fx.Tracer(from, points[1], Color3.fromRGB(255, 170, 60), 0.4)
+			Fx.Boom(from, 2, Color3.fromRGB(255, 220, 140))
+			Fx.Boom(points[1], 6)
+		else
+			Fx.Tracer(from, points[1], Color3.fromRGB(255, 220, 90), 0.1)
+		end
+	end
+end)
+
+RunService.RenderStepped:Connect(function(dt)
+	local camera = Workspace.CurrentCamera
+	local camPos = if camera then camera.CFrame.Position else Vector3.zero
+	local now = os.clock()
+	for model, t in turrets do
+		if not model.Parent then
+			turrets[model] = nil
+			continue
+		end
+		local head, base = t.Head, t.Base
+		if not head or not base or (base.Position - camPos).Magnitude > 300 then
+			continue
+		end
+		local disabled = model:GetAttribute("Disabled") == true
+		local turn = TURN_SPEED[t.Kind] or 5
+		local aimAt = model:GetAttribute("AimAt") :: Vector3?
+		if aimAt and turn > 0 and not disabled then
+			local rel = base:PointToObjectSpace(aimAt)
+			local want = math.atan2(-rel.X, -rel.Z)
+			local diff = (want - t.Yaw + math.pi) % (math.pi * 2) - math.pi
+			t.Yaw += math.clamp(diff, -turn * dt, turn * dt)
+		end
+		-- A knocked-out turret slumps forward
+		local droopTarget = if disabled and t.Kind ~= "Tesla" then -0.45 else 0
+		t.Droop += (droopTarget - t.Droop) * math.min(dt * 4, 1)
+		t.Recoil = math.max(t.Recoil - dt * 5, 0)
+		head:PivotTo(base * CFrame.Angles(0, t.Yaw, 0) * CFrame.Angles(t.Droop, 0, 0) * CFrame.new(0, 0, t.Recoil * (RECOIL[t.Kind] or 0)))
+
+		if t.Kind == "Flamer" and model:GetAttribute("Firing") == true and not disabled and now >= t.NextFlame then
+			t.NextFlame = now + 0.035
+			local from = muzzleOf(t)
+			if from then
+				local look = (base * CFrame.Angles(0, t.Yaw, 0)).LookVector
+				flame(from, look, 24)
+			end
+		end
+	end
+end)
