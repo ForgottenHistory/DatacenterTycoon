@@ -543,8 +543,7 @@ function Computer.Init(deps: Deps)
 		{ Name = "All" },
 		{ Name = "GPUs", Kinds = { Gpu = true } },
 		{ Name = "PSUs", Kinds = { Psu = true } },
-		{ Name = "Switches", Kinds = { Switch = true } },
-		{ Name = "Racks", Kinds = { Rack = true } },
+		{ Name = "Racks", Kinds = { Rack = true, Switch = true } },
 		{ Name = "Weapons", Kinds = { Weapon = true } },
 		{ Name = "Robots", Kinds = { Robot = true } },
 	})

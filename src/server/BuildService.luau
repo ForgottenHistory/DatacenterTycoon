@@ -175,18 +175,20 @@ function BuildService.WheelCost(h: Hands): number
 end
 
 -- Index of a carried part of this kind: the active one if it fits, else the newest
-local function findCarried(h: Hands, kind: string): number?
-	local active = Config.GetPart(h.Carry[h.Active])
-	if active and active.Kind == kind then
-		return h.Active
-	end
+-- The best part of that kind in your hands (the dearest one); between equals,
+-- the one you have selected. `except` skips a part id: a swap wants something
+-- other than what is already in the bay.
+local function findCarried(h: Hands, kind: string, except: string?): number?
+	local best: number?, bestCost = nil, -1
 	for i = #h.Carry, 1, -1 do
 		local part = Config.GetPart(h.Carry[i])
-		if part and part.Kind == kind then
-			return i
+		if part and part.Kind == kind and part.Id ~= except then
+			if part.Cost > bestCost or (part.Cost == bestCost and i == h.Active) then
+				best, bestCost = i, part.Cost
+			end
 		end
 	end
-	return nil
+	return best
 end
 
 local function takeCarried(h: Hands, index: number): string
@@ -947,11 +949,11 @@ local function holdCheck(h: Hands, action: string, slot: string, bayId: string):
 		end
 		return B.PullTime, nil
 	elseif action == "Swap" then
-		local index = findCarried(h, bay.Kind)
+		local index = findCarried(h, bay.Kind, state.Id)
 		if not state.Seated then
 			return nil, "Push that part in first"
 		elseif not index then
-			return nil, `Carry a {KIND_NAMES[bay.Kind]} here to swap it in`
+			return nil, if findCarried(h, bay.Kind) then "That is the same part" else `Carry a {KIND_NAMES[bay.Kind]} here to swap it in`
 		elseif h.Carry[index] == state.Id then
 			return nil, "That is the same part"
 		end
@@ -1008,7 +1010,7 @@ local function holdFinish(h: Hands, hold: Hold): (boolean, string?)
 		return false, `{part.Name} seated`
 	elseif action == "Swap" then
 		-- The new part goes straight onto the old one's cables; the old one comes out into your hands
-		local index = findCarried(h, part.Kind) :: number
+		local index = findCarried(h, part.Kind, part.Id) :: number
 		local incoming = Config.GetPart(h.Carry[index]) :: Config.Part
 		h.Carry[index] = part.Id
 		state.Id = incoming.Id

@@ -468,19 +468,21 @@ local function carried(): { string }
 	return list
 end
 
-local function carriedOfKind(kind: string): any
+-- Mirrors the server: the best (dearest) part of that kind you carry goes in;
+-- between equals, the selected one. `except` skips a part id, for swaps.
+local function carriedOfKind(kind: string, except: string?): any
 	local list = carried()
-	local active = Config.GetPart(list[(player:GetAttribute("CarryActive") :: number?) or 1])
-	if active and active.Kind == kind then
-		return active
-	end
+	local active = (player:GetAttribute("CarryActive") :: number?) or 1
+	local best, bestCost = nil, -1
 	for i = #list, 1, -1 do
 		local part = Config.GetPart(list[i])
-		if part and part.Kind == kind then
-			return part
+		if part and part.Kind == kind and part.Id ~= except then
+			if part.Cost > bestCost or (part.Cost == bestCost and i == active) then
+				best, bestCost = part, part.Cost
+			end
 		end
 	end
-	return nil
+	return best
 end
 
 local function info(text: string): Act
@@ -709,7 +711,7 @@ local function resolve(inst: Instance): Act
 		if removing then
 			return { Key = `Pull|{slot}|{bayId}`, Text = `Hold to pull out the {part.Name}`, Mode = "hold", Action = "Pull", A = slot, B = bayId, Duration = Config.Build.PullTime }
 		end
-		local have = carriedOfKind(bay.Kind)
+		local have = carriedOfKind(bay.Kind, part.Id)
 		if have and have.Id ~= part.Id and inst:GetAttribute("Seated") == true then
 			return { Key = `Swap|{slot}|{bayId}`, Text = `Hold to swap in the {have.Name}  (the {part.Name} comes out, cables stay)`, Mode = "hold", Action = "Swap", A = slot, B = bayId, Duration = Config.Build.SwapTime }
 		elseif inst:GetAttribute("Seated") ~= true then
