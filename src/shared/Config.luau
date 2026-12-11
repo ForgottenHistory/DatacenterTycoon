@@ -539,6 +539,13 @@ export type GnomeKind = {
 	ShotInterval: number?,
 	ShotRange: number?,
 	Base: string?, -- which of the four original kinds it moves, fights and is rigged like
+	Brain: string?, -- behaves like this kind instead of its Base ("Soldier", "Tank", "Grab")
+	Burrow: boolean?, -- tunnels in and erupts from the floor next to your racks (or you)
+	Grab: number?, -- latches onto you: damage per second until you shake it off
+	Splash: number?, -- shell blast radius, for the big guns
+	Boss: boolean?, -- never in the rank and file: one leads every few raids
+	Summons: string?, -- boss: kind it keeps calling up through the floor
+	Line: string?, -- boss: what it says on arrival
 }
 
 Config.GnomeKinds = {
@@ -552,6 +559,10 @@ Config.GnomeKinds = {
 		Id = "Tank", Name = "Gnome Tank", Health = 2600, Speed = 7, Bounty = 350, Cost = 30, UnlockCompute = 400, Weight = 1, Scale = 1, Steals = 0,
 		ShotDamage = 40, ShotInterval = 3.5, ShotRange = 75,
 	},
+	-- Some of them stop bothering with the long walk in
+	{ Id = "Mole", Name = "Mole Gnome", Base = "Thief", Burrow = true, Health = 90, Speed = 16, Bounty = 20, Cost = 3, UnlockCompute = 200, Weight = 3, Scale = 0.95, Steals = 1 },
+	{ Id = "Clinger", Name = "Gnome Clinger", Base = "Thief", Brain = "Grab", Grab = 6, Health = 110, Speed = 21, Bounty = 30, Cost = 4, UnlockCompute = 700, Weight = 3, Scale = 0.8, Steals = 0 },
+	{ Id = "Skater", Name = "Skater Gnome", Base = "Thief", Health = 150, Speed = 34, Bounty = 60, Cost = 5, UnlockCompute = 1200, Weight = 3, Scale = 1, Steals = 1 },
 	-- The gnomes notice what you're building and stop sending amateurs
 	{ Id = "Raider", Name = "Gnome Raider", Base = "Thief", Health = 400, Speed = 19, Bounty = 300, Cost = 8, UnlockCompute = 2500, Weight = 5, Scale = 1.05, Steals = 2 },
 	{
@@ -563,7 +574,25 @@ Config.GnomeKinds = {
 		Id = "Siege", Name = "Siege Tank", Base = "Tank", Health = 18000, Speed = 7, Bounty = 120000, Cost = 80, UnlockCompute = 120000, Weight = 1, Scale = 1.3, Steals = 0,
 		ShotDamage = 250, ShotInterval = 3.5, ShotRange = 85,
 	},
+	-- The gnome war machine: suits, guns the size of a house, things that walk
+	{
+		Id = "Suit", Name = "Power Suit Gnome", Base = "Soldier", Health = 9000, Speed = 13, Bounty = 40000, Cost = 35, UnlockCompute = 45000, Weight = 3, Scale = 1.7, Steals = 0,
+		ShotDamage = 60, ShotInterval = 0.35, ShotRange = 75,
+	},
+	{
+		Id = "Howitzer", Name = "Gnome Howitzer", Base = "Tank", Health = 12000, Speed = 5, Bounty = 150000, Cost = 70, UnlockCompute = 80000, Weight = 1, Scale = 1.15, Steals = 0,
+		ShotDamage = 600, ShotInterval = 6, ShotRange = 230, Splash = 14,
+	},
+	{
+		Id = "Mech", Name = "Gnome Mech", Base = "Brute", Brain = "Soldier", Health = 45000, Speed = 9, Bounty = 400000, Cost = 90, UnlockCompute = 250000, Weight = 1.5, Scale = 3, Steals = 0,
+		ShotDamage = 180, ShotInterval = 0.5, ShotRange = 90,
+	},
+	{
+		Id = "Cruiser", Name = "Land Cruiser", Base = "Tank", Health = 140000, Speed = 5, Bounty = 1500000, Cost = 150, UnlockCompute = 500000, Weight = 0.7, Scale = 2.1, Steals = 0,
+		ShotDamage = 900, ShotInterval = 2.2, ShotRange = 120, Splash = 12,
+	},
 	-- ...and then something else answers the call
+	{ Id = "Grasper", Name = "Grave Grasper", Base = "Thief", Brain = "Grab", Burrow = true, Grab = 900, Health = 6000, Speed = 24, Bounty = 90000, Cost = 18, UnlockCompute = 1200000, Weight = 3, Scale = 1, Steals = 0 },
 	{ Id = "Imp", Name = "Imp", Base = "Thief", Health = 3500, Speed = 25, Bounty = 60000, Cost = 15, UnlockCompute = 800000, Weight = 5, Scale = 0.85, Steals = 2 },
 	{
 		Id = "Cultist", Name = "Hellfire Cultist", Base = "Soldier", Health = 10000, Speed = 14, Bounty = 150000, Cost = 20, UnlockCompute = 2000000, Weight = 4, Scale = 1.25, Steals = 0,
@@ -575,12 +604,59 @@ Config.GnomeKinds = {
 		ShotDamage = 2500, ShotInterval = 3, ShotRange = 95,
 	},
 	{ Id = "Archdemon", Name = "Gnome Archdemon", Base = "Brute", Health = 5500000, Speed = 11, Bounty = 800000000, Cost = 200, UnlockCompute = 400000000, Weight = 0.6, Scale = 3.6, Steals = 6 },
+	-- Bosses. One leads every few raids; the strongest your compute has earned.
+	{
+		Id = "Grimbold", Name = "Grimbold the Rack-Reaper", Boss = true, Base = "Brute", Health = 6000, Speed = 9, Bounty = 2500, Cost = 0, UnlockCompute = 150, Weight = 0, Scale = 3, Steals = 4,
+		Summons = "Mole", Line = "YOUR RACKS LOOK HEAVY. LET ME HELP.",
+	},
+	{
+		Id = "Krumpus", Name = "Generalissimo Krumpus Ironbeard", Boss = true, Base = "Tank", Health = 90000, Speed = 6, Bounty = 400000, Cost = 0, UnlockCompute = 10000, Weight = 0, Scale = 1.9, Steals = 0,
+		ShotDamage = 220, ShotInterval = 1.6, ShotRange = 120, Splash = 11, Summons = "Commando", Line = "FORWARD! EVERY CARD IN THIS BUILDING IS REQUISITIONED.",
+	},
+	{
+		Id = "Skullwrench", Name = "Dr. Vexnik Skullwrench, Tyrant of Iron", Boss = true, Base = "Brute", Brain = "Soldier", Health = 900000, Speed = 9, Bounty = 12000000, Cost = 0, UnlockCompute = 300000, Weight = 0, Scale = 4.6, Steals = 0,
+		ShotDamage = 350, ShotInterval = 0.3, ShotRange = 110, Summons = "Suit", Line = "I BUILT THIS TO KILL YOU SPECIFICALLY.",
+	},
+	{
+		Id = "Malgrim", Name = "Malgrim, Devourer of Uptime", Boss = true, Base = "Brute", Health = 14000000, Speed = 12, Bounty = 600000000, Cost = 0, UnlockCompute = 10000000, Weight = 0, Scale = 4.8, Steals = 8,
+		Summons = "Grasper", Line = "NINETY-NINE POINT NINE PERCENT. I AM THE REST.",
+	},
+	{
+		Id = "Zargothrax", Name = "Zargothrax the Unpatched, Gnome King Below", Boss = true, Base = "Brute", Burrow = true, Health = 220000000, Speed = 11, Bounty = 30000000000, Cost = 0, UnlockCompute = 600000000, Weight = 0, Scale = 6, Steals = 10,
+		Summons = "Archdemon", Line = "THE FLOOR WAS NEVER YOURS.",
+	},
 } :: { GnomeKind }
 
 function Config.GnomeBase(kind: GnomeKind): string
 	return kind.Base or kind.Id
 end
-Config.RaidKinds = 5 -- a raid is drawn from the newest few kinds you've attracted
+-- What it does once it's in: "Thief", "Soldier", "Tank" or "Grab"
+function Config.GnomeBrain(kind: GnomeKind): string
+	if kind.Brain then
+		return kind.Brain
+	elseif kind.Steals > 0 then
+		return "Thief"
+	end
+	return Config.GnomeBase(kind)
+end
+Config.RaidKinds = 6 -- a raid is drawn from the newest few kinds you've attracted
+Config.Boss = {
+	Every = 4, -- a boss leads every Nth raid
+	SummonEvery = 9, -- seconds between calling up reinforcements
+	SummonCount = 2,
+	MaxSummoned = 10, -- alive at once
+}
+Config.Burrow = {
+	Warning = 1.8, -- seconds of cracking floor before the gnome is out
+	MinRadius = 10, -- how close to the middle of the racks they come up
+	MaxRadius = 26,
+}
+Config.Grab = {
+	Reach = 3.5,
+	Slow = 0.45, -- your walk speed with one on your back
+	Jumps = 3, -- jumps to shake one off
+	Stun = 2.5, -- seconds it lies there afterwards
+}
 
 Config.Raid = {
 	FirstDelay = 90, -- seconds after you first own a GPU
@@ -615,8 +691,10 @@ export type TurretType = {
 	ChainRange: number?,
 	Splash: number?,
 	PrefersArmor: boolean?, -- anti-tank: biggest target first
-	Base: string?, -- which of the four original turrets it is built and fires like
+	Base: string?, -- which of the original turrets it is built and fires like
 	Body: Color3?, -- plating colour for the later models
+	Level: number?, -- Matrix level needed (defaults to its place in the first ten)
+	NoBurrow: boolean?, -- thumper: gnomes can't tunnel up inside its range
 }
 
 Config.TurretTypes = {
@@ -670,6 +748,32 @@ Config.TurretTypes = {
 		Damage = 500000, FireRate = 8, Range = 90, Footprint = 4, Color = Color3.fromRGB(255, 255, 255), Body = Color3.fromRGB(200, 205, 215),
 		Hint = "Fires before it aims. The gnomes were already hit.",
 	},
+	-- Answers to the gnome war machine
+	{
+		Id = "Thumper", Name = "Seismic Thumper", Key = "", Cost = 1800, Health = 500, Level = 1,
+		Damage = 22, FireRate = 0.6, Range = 24, Footprint = 4, Watts = 250, Color = Color3.fromRGB(255, 200, 60), NoBurrow = true,
+		Hint = "Pounds the floor. Hurts everything nearby and nothing can tunnel up inside its ring.",
+	},
+	{
+		Id = "LongTom", Name = "Long Tom Counter-Battery", Base = "AntiTank", Key = "", Cost = 1500000, Health = 5000, Level = 5,
+		Damage = 14000, FireRate = 0.25, Range = 280, Footprint = 6, Watts = 6000, Color = Color3.fromRGB(255, 170, 60), Body = Color3.fromRGB(80, 78, 60), Splash = 8, PrefersArmor = true,
+		Hint = "Out-ranges howitzers. Shells whatever is biggest, wherever it is.",
+	},
+	{
+		Id = "Quake", Name = "Tectonic Hammer", Base = "Thumper", Key = "", Cost = 40000000, Health = 20000, Level = 6,
+		Damage = 9000, FireRate = 0.6, Range = 40, Footprint = 4, Watts = 40000, Color = Color3.fromRGB(255, 110, 40), Body = Color3.fromRGB(90, 40, 30), NoBurrow = true,
+		Hint = "A thumper that registers on instruments elsewhere. Seals a very wide ring.",
+	},
+	{
+		Id = "Orbital", Name = "Orbital Uplink", Key = "", Cost = 300000000, Health = 15000, Level = 7,
+		Damage = 2500000, FireRate = 0.14, Range = 400, Footprint = 6, Watts = 400000, Color = Color3.fromRGB(120, 220, 255), Splash = 10, PrefersArmor = true,
+		Hint = "Points at the worst thing on the floor. Something overhead does the rest.",
+	},
+	{
+		Id = "Judgement", Name = "Judgement Array", Base = "Orbital", Key = "", Cost = 90000000000, Health = 120000, Level = 9,
+		Damage = 120000000, FireRate = 0.2, Range = 500, Footprint = 6, Watts = 5000000, Color = Color3.fromRGB(255, 255, 255), Body = Color3.fromRGB(215, 215, 225), Splash = 14, PrefersArmor = true,
+		Hint = "For bosses. There is no smaller setting.",
+	},
 } :: { TurretType }
 
 function Config.TurretBase(t: TurretType): string
@@ -695,7 +799,7 @@ end
 
 -- Turrets ship in crates too: order one, carry it out, set it down.
 for i, t in Config.TurretTypes do
-	local part: Part = { Id = t.Id, Name = t.Name, Kind = "Turret", Cost = t.Cost, Color = t.Color, Spec = t.Hint, Level = i - 1 }
+	local part: Part = { Id = t.Id, Name = t.Name, Kind = "Turret", Cost = t.Cost, Color = t.Color, Spec = t.Hint, Level = t.Level or (i - 1) }
 	table.insert(Config.Parts, part)
 	partsById[t.Id] = part
 end

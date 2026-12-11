@@ -104,8 +104,14 @@ local function animateGnome(a: Anim, dt: number, speed: number, t: number)
 
 	-- Legs: a stubby waddle
 	local stride = (if brute then 0.55 else 0.75) * m
-	set(a, "LeftHip", rx(sw * stride), alpha)
-	set(a, "RightHip", rx(-sw * stride), alpha)
+	if a.Model:GetAttribute("Skate") == true then
+		-- Front foot planted on the deck, back foot kicking
+		set(a, "LeftHip", rx(0.2 * m), alpha)
+		set(a, "RightHip", rx(-math.max(math.sin(a.Phase * 0.5), 0) * 1.1 * m), alpha)
+	else
+		set(a, "LeftHip", rx(sw * stride), alpha)
+		set(a, "RightHip", rx(-sw * stride), alpha)
+	end
 
 	-- Body: bob, side-to-side waddle, lean into the run
 	local bob = math.abs(math.cos(a.Phase)) * (if brute then 0.28 else 0.18) * m + breathe

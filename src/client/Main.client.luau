@@ -1457,6 +1457,72 @@ for _, attribute in { "Carry", "CarryActive", "CarrySlots", "Cable" } do
 end
 updateCarry()
 
+-- ── Boss bar and grab warning ────────────────────────────────────────────
+
+local bossFrame = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 86),
+	Size = UDim2.fromOffset(460, 40),
+	BackgroundColor3 = Color3.fromRGB(20, 8, 8),
+	BackgroundTransparency = 0.15,
+	Visible = false,
+	Parent = gui,
+}, { corner(8), make("UIStroke", { Color = Color3.fromRGB(255, 60, 40), Thickness = 2 }) })
+local bossName = make("TextLabel", {
+	Position = UDim2.fromOffset(0, 2),
+	Size = UDim2.new(1, 0, 0, 20),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBlack,
+	TextSize = 15,
+	TextColor3 = Color3.fromRGB(255, 210, 90),
+	Text = "",
+	Parent = bossFrame,
+})
+local bossBack = make("Frame", {
+	Position = UDim2.fromOffset(10, 25),
+	Size = UDim2.new(1, -20, 0, 9),
+	BackgroundColor3 = Color3.fromRGB(50, 14, 14),
+	BorderSizePixel = 0,
+	Parent = bossFrame,
+}, { corner(4) })
+local bossFill = make("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.fromRGB(255, 50, 40),
+	BorderSizePixel = 0,
+	Parent = bossBack,
+}, { corner(4) })
+local function updateBoss()
+	local name = (player:GetAttribute("BossName") :: string?) or ""
+	bossFrame.Visible = name ~= ""
+	bossName.Text = string.upper(name)
+	bossFill.Size = UDim2.fromScale(math.clamp((player:GetAttribute("BossHealth") :: number?) or 0, 0, 1), 1)
+end
+player:GetAttributeChangedSignal("BossName"):Connect(updateBoss)
+player:GetAttributeChangedSignal("BossHealth"):Connect(updateBoss)
+updateBoss()
+
+local grabLabel = make("TextLabel", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.66),
+	Size = UDim2.fromOffset(0, 38),
+	AutomaticSize = Enum.AutomaticSize.X,
+	BackgroundColor3 = Color3.fromRGB(150, 20, 20),
+	BackgroundTransparency = 0.1,
+	Font = Enum.Font.GothamBlack,
+	TextSize = 20,
+	TextColor3 = Color3.new(1, 1, 1),
+	Text = "",
+	Visible = false,
+	Parent = gui,
+}, { corner(8), make("UIPadding", { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16) }) })
+local function updateGrab()
+	local n = (player:GetAttribute("Grabbed") :: number?) or 0
+	grabLabel.Visible = n > 0
+	grabLabel.Text = if n > 1 then `{n} GNOMES ON YOUR BACK - JUMP! JUMP! JUMP!` else "GNOME ON YOUR BACK - JUMP TO SHAKE IT OFF!"
+end
+player:GetAttributeChangedSignal("Grabbed"):Connect(updateGrab)
+updateGrab()
+
 
 Computer.Init({ Gui = gui, Config = Config, Format = Format, Action = actionRemote, Sfx = Sfx })
 

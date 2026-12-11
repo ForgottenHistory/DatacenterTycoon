@@ -96,6 +96,76 @@ function Fx.Shell(from: Vector3, to: Vector3, flight: number, splash: number)
 	end)
 end
 
+local RUBBLE = Color3.fromRGB(70, 66, 62)
+
+-- The floor cracking where something is about to come up
+function Fx.Burrow(at: Vector3, time: number, scale: number)
+	local rng = Random.new()
+	local radius = 1.6 + 1.4 * scale
+	local crack = effectPart(Vector3.new(0.1, 0.6, 0.6), CFrame.new(at.X, 1.06, at.Z) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(25, 22, 20), Enum.PartType.Cylinder)
+	crack.Material = Enum.Material.SmoothPlastic
+	TweenService:Create(crack, TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(0.1, radius * 2, radius * 2) }):Play()
+	Debris:AddItem(crack, time + 4)
+	task.delay(time, function()
+		TweenService:Create(crack, TweenInfo.new(3.5), { Transparency = 1 }):Play()
+	end)
+	local warn = effectPart(Vector3.new(0.12, radius * 2.3, radius * 2.3), CFrame.new(at.X, 1.04, at.Z) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(255, 150, 40), Enum.PartType.Cylinder)
+	warn.Transparency = 0.75
+	TweenService:Create(warn, TweenInfo.new(time / 5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.4 }):Play()
+	Debris:AddItem(warn, time)
+	task.spawn(function()
+		local stop = os.clock() + time
+		while os.clock() < stop do
+			local a = rng:NextNumber(0, math.pi * 2)
+			local r = rng:NextNumber(0, radius * 0.8)
+			local from = Vector3.new(at.X + math.cos(a) * r, 1.1, at.Z + math.sin(a) * r)
+			local size = rng:NextNumber(0.25, 0.6) * math.min(scale, 2.5)
+			local p = effectPart(Vector3.one * size, CFrame.new(from) * CFrame.Angles(rng:NextNumber(0, 3), rng:NextNumber(0, 3), 0), RUBBLE)
+			p.Material = Enum.Material.Concrete
+			fade(p, 0.45, { Position = from + Vector3.new(0, rng:NextNumber(0.8, 2) * math.min(scale, 2.5), 0) })
+			task.wait(0.07)
+		end
+	end)
+end
+
+-- ...and coming up
+function Fx.Erupt(at: Vector3, scale: number)
+	local rng = Random.new()
+	local reach = 3 + 2.5 * scale
+	for _ = 1, 16 do
+		local size = rng:NextNumber(0.4, 1.1) * math.min(scale, 3)
+		local from = Vector3.new(at.X, 1.2, at.Z)
+		local p = effectPart(Vector3.new(size, size * 0.6, size), CFrame.new(from) * CFrame.Angles(rng:NextNumber(0, 3), rng:NextNumber(0, 3), 0), RUBBLE)
+		p.Material = Enum.Material.Concrete
+		local a = rng:NextNumber(0, math.pi * 2)
+		local out = Vector3.new(math.cos(a), 0, math.sin(a)) * rng:NextNumber(0.4, 1) * reach
+		fade(p, rng:NextNumber(0.6, 1), { Position = from + out + Vector3.new(0, rng:NextNumber(1, 3) * scale, 0), Orientation = Vector3.new(rng:NextNumber(-300, 300), rng:NextNumber(-300, 300), 0) })
+	end
+	Fx.Ring(at, reach * 1.3, Color3.fromRGB(120, 112, 104), 0.7)
+end
+
+-- A flat shockwave spreading across the floor
+function Fx.Ring(at: Vector3, radius: number, color: Color3, time: number?)
+	for i = 0, 1 do
+		local ring = effectPart(Vector3.new(0.14, 1, 1), CFrame.new(at.X, 1.07 + i * 0.02, at.Z) * CFrame.Angles(0, 0, math.rad(90)), color, Enum.PartType.Cylinder)
+		ring.Transparency = 0.45 + i * 0.25
+		fade(ring, (time or 0.5) * (1 + i * 0.5), { Size = Vector3.new(0.14, radius * 2, radius * 2) })
+	end
+end
+
+-- A column of light from very far up
+function Fx.Strike(at: Vector3, radius: number, color: Color3)
+	local height = 500
+	local floor = Vector3.new(at.X, 1, at.Z)
+	local core = effectPart(Vector3.new(height, radius * 0.5, radius * 0.5), CFrame.new(floor + Vector3.new(0, height / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color3.new(1, 1, 1), Enum.PartType.Cylinder)
+	fade(core, 0.7, { Size = Vector3.new(height, 0.1, 0.1) })
+	local glow = effectPart(Vector3.new(height, radius * 1.3, radius * 1.3), CFrame.new(floor + Vector3.new(0, height / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)), color, Enum.PartType.Cylinder)
+	glow.Transparency = 0.55
+	fade(glow, 0.9, { Size = Vector3.new(height, radius * 0.2, radius * 0.2) })
+	Fx.Boom(floor, radius * 1.4, color)
+	Fx.Ring(floor, radius * 2.2, color, 0.6)
+end
+
 function Fx.Poof(at: Vector3, bounty: number, big: boolean)
 	local rng = Random.new()
 	local count = if big then 24 else 10

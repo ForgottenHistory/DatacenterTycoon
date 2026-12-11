@@ -99,6 +99,7 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 	local COPPER = body or COPPER
 	local TANK_RED = body or TANK_RED
 	local GUNMETAL = if body then body:Lerp(Color3.new(0, 0, 0), 0.5) else GUNMETAL
+	local WHITE = body or Color3.fromRGB(225, 228, 235)
 
 	-- Plinth with level chevrons and a status light
 	cylinder(model, 0.6, fp - 0.3, base * CFrame.new(0, 0.3, 0) * VERTICAL, DARK, Enum.Material.Metal)
@@ -156,6 +157,31 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 		local hp = base * CFrame.new(0, pivotY, 0)
 		part(head, Vector3.one * 1.7, hp, t.Color, Enum.Material.Neon, Enum.PartType.Ball)
 		cylinder(head, 0.15, 2.6, hp * CFrame.new(0, -0.9, 0) * VERTICAL, DARK, Enum.Material.Metal)
+	elseif kind == "Thumper" then
+		-- A guide column with a heavy ring weight the client slams into the floor
+		pivotY = 3.1
+		cylinder(model, 4.4, 0.9, base * CFrame.new(0, 2.8, 0) * VERTICAL, GUNMETAL, Enum.Material.Metal)
+		cylinder(model, 0.3, 1.5, base * CFrame.new(0, 5.1, 0) * VERTICAL, DARK, Enum.Material.Metal)
+		local ring = cylinder(model, 0.06, fp - 0.7, base * CFrame.new(0, 0.63, 0) * VERTICAL, t.Color, Enum.Material.Neon)
+		ring.CanCollide = false
+		local plate = cylinder(model, 0.12, 2.6, base * CFrame.new(0, 0.66, 0) * VERTICAL, Color3.fromRGB(70, 70, 75), Enum.Material.DiamondPlate)
+		plate.CanCollide = false
+		local hp = base * CFrame.new(0, pivotY, 0)
+		cylinder(head, 1.3, 2.5, hp * VERTICAL, COPPER:Lerp(DARK, 0.6), Enum.Material.Metal)
+		cylinder(head, 0.22, 2.56, hp * CFrame.new(0, 0.3, 0) * VERTICAL, t.Color, Enum.Material.Neon)
+		cylinder(head, 0.22, 2.56, hp * CFrame.new(0, -0.3, 0) * VERTICAL, Color3.fromRGB(20, 20, 20))
+	elseif kind == "Orbital" then
+		-- A dish on a mast. It only points; the shot comes from above.
+		pivotY = 3.4
+		cylinder(model, 2.8, 0.8, base * CFrame.new(0, 2, 0) * VERTICAL, GUNMETAL, Enum.Material.Metal)
+		part(model, Vector3.new(2.2, 0.9, 2.2), base * CFrame.new(0, 1.05, 0), GUNMETAL, Enum.Material.Metal)
+		local hp = base * CFrame.new(0, pivotY, 0)
+		local tilt = hp * CFrame.new(0, 0.5, -0.2) * CFrame.Angles(math.rad(50), 0, 0)
+		cylinder(head, 0.3, 4, tilt * ALONG_Z, WHITE, Enum.Material.Metal)
+		cylinder(head, 0.1, 3.4, tilt * CFrame.new(0, 0, -0.18) * ALONG_Z, WHITE:Lerp(Color3.new(0, 0, 0), 0.35), Enum.Material.Metal)
+		cylinder(head, 1.7, 0.16, tilt * CFrame.new(0, 0, -1) * ALONG_Z, GUNMETAL, Enum.Material.Metal)
+		part(head, Vector3.one * 0.55, tilt * CFrame.new(0, 0, -1.9), t.Color, Enum.Material.Neon, Enum.PartType.Ball)
+		part(head, Vector3.new(0.7, 0.9, 0.9), hp * CFrame.new(0, 0, 0.3), GUNMETAL, Enum.Material.Metal)
 	else -- AntiTank
 		pivotY = 1.7
 		for _, x in { -2, 2 } do
@@ -181,6 +207,7 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 		Flamer = Vector3.new(0, 0.25, -1.9),
 		Tesla = Vector3.new(0, 0, 0),
 		AntiTank = Vector3.new(0, 0.55, -6.2),
+		Orbital = Vector3.new(0, 1.95, -1.4),
 	})[kind] or Vector3.zero
 	local muzzle = Instance.new("Attachment")
 	muzzle.Name = "Muzzle"
@@ -415,7 +442,16 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 	t.NextShot = now + 1 / (tt.FireRate * math.max(def.PowerFactor, 0.05))
 
 	local kind = Config.TurretBase(tt)
-	if kind == "Flamer" then
+	if kind == "Thumper" then
+		-- One slam: everything standing inside the ring takes it
+		local floor = Vector3.new(t.Position.X, GROUND_Y, t.Position.Z)
+		GnomeService.DamageArea(raid, floor, range, damage)
+		table.insert(shots, { t.Model, "Thumper", { floor, Vector3.new(range, 0, 0) } })
+	elseif kind == "Orbital" then
+		local splash = tt.Splash or 8
+		GnomeService.DamageArea(raid, at, splash, damage)
+		table.insert(shots, { t.Model, "Orbital", { at, Vector3.new(splash, 0, 0) } })
+	elseif kind == "Flamer" then
 		setFlaming(t, true)
 		local dir = flat(at - t.Position).Unit
 		local cosCone = math.cos(math.rad(tt.Cone or 30))

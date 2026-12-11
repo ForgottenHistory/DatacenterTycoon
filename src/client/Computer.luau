@@ -418,7 +418,16 @@ function Computer.Init(deps: Deps)
 		local w = window(id, title, footer)
 		local rows: { { Part: any, Row: Row, Detail: string } } = {}
 		local n = 0
-		for _, part in Config.Parts do
+		local parts = table.clone(Config.Parts)
+		if wantTurrets then
+			table.sort(parts, function(a: any, b: any)
+				if (a.Level or 0) ~= (b.Level or 0) then
+					return (a.Level or 0) < (b.Level or 0)
+				end
+				return a.Cost < b.Cost
+			end)
+		end
+		for _, part in parts do
 			local partGroup = if part.Kind == "Turret" then "Turret" elseif POWER_KINDS[part.Kind] then "Power" else "Parts"
 			if partGroup == group then
 				n += 1

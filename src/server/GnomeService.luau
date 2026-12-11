@@ -8,6 +8,7 @@ local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
 local PhysicsService = game:GetService("PhysicsService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -22,6 +23,13 @@ pcall(function()
 	PhysicsService:RegisterCollisionGroup("Gnomes")
 end)
 PhysicsService:CollisionGroupSetCollidable("Gnomes", "Gnomes", false)
+-- A gnome hanging off your back mustn't shove you around
+pcall(function()
+	PhysicsService:RegisterCollisionGroup("GnomeLatched")
+end)
+for _, group in { "Default", "Gnomes", "GnomeLatched" } do
+	PhysicsService:CollisionGroupSetCollidable("GnomeLatched", group, false)
+end
 
 export type Hooks = {
 	Owner: Player,
@@ -66,6 +74,10 @@ export type Gnome = {
 	PathTime: number,
 	Computing: boolean,
 	Agent: { [string]: any },
+	Latch: { Conns: { RBXScriptConnection }, Jumps: number }?, -- riding the player's back
+	StunUntil: number,
+	Summoned: boolean, -- called up by a boss
+	NextSummon: number,
 }
 
 export type Raid = {
@@ -79,6 +91,10 @@ export type Raid = {
 	Running: boolean,
 	Folder: Folder,
 	Rng: Random,
+	RaidNumber: number,
+	Boss: Gnome?,
+	Latched: number, -- gnomes on the owner's back right now
+	BaseSpeed: number?, -- the owner's walk speed before they were grabbed
 }
 
 local GnomeService = {}
@@ -292,6 +308,7 @@ type Look = {
 	Colors: { [string]: Color3 },
 	Neon: { string }?,
 	Metal: { string }?,
+	Extras: { string }?, -- bolted-on kit: "Board", "Cannons", "Dome", "Pack", "LongBarrel", "Sponsons", "Crown"
 	Horns: number?, -- size multiplier
 	HornCount: number?,
 	HornColor: Color3?,
@@ -306,7 +323,145 @@ end
 
 local BONE = rgb(235, 225, 200)
 local EMBER = rgb(255, 110, 30)
+local GOLD = rgb(255, 200, 40)
 local LOOKS: { [string]: Look } = {
+	Mole = {
+		Colors = {
+			Coat = rgb(92, 68, 46), Sleeve = rgb(92, 68, 46), Hat = rgb(250, 190, 30), Mask = rgb(40, 30, 22), Sack = rgb(60, 46, 34),
+			Pants = rgb(66, 50, 36), Boot = rgb(30, 24, 18), Belt = rgb(30, 24, 18), Beard = rgb(120, 96, 70), Eyes = rgb(255, 240, 150),
+		},
+		Neon = { "Eyes" },
+	},
+	Clinger = {
+		Colors = {
+			Coat = rgb(120, 200, 60), Sleeve = rgb(120, 200, 60), Hat = rgb(200, 40, 160), Mask = rgb(20, 20, 20), Sack = rgb(200, 40, 160),
+			Pants = rgb(40, 40, 46), Boot = rgb(20, 20, 20), Hand = rgb(255, 80, 80), Eyes = rgb(255, 255, 255), Pupils = rgb(255, 0, 0),
+		},
+		Neon = { "Pupils" },
+	},
+	Skater = {
+		Colors = {
+			Coat = rgb(250, 250, 250), Sleeve = rgb(30, 30, 34), Hat = rgb(255, 60, 140), Mask = rgb(30, 30, 34), Sack = rgb(60, 220, 255),
+			Pants = rgb(70, 90, 160), Boot = rgb(250, 250, 250), Belt = rgb(255, 60, 140), Beard = rgb(250, 220, 120),
+		},
+		Extras = { "Board" },
+	},
+	Suit = {
+		Colors = {
+			Coat = rgb(190, 60, 40), Sleeve = rgb(190, 60, 40), Helmet = rgb(190, 60, 40), Hat = rgb(190, 60, 40), Pouches = rgb(230, 190, 60),
+			Rifle = rgb(30, 30, 34), Pants = rgb(140, 40, 30), Boot = rgb(60, 60, 66), Belt = rgb(230, 190, 60), Hand = rgb(60, 60, 66),
+			Eyes = rgb(120, 255, 255), Pupils = rgb(120, 255, 255), Buckle = rgb(120, 255, 255),
+		},
+		Neon = { "Eyes", "Pupils", "Buckle" },
+		Metal = { "Coat", "Sleeve", "Helmet", "Hat", "Pants", "Boot", "Hand" },
+		Extras = { "Pack" },
+		Light = rgb(120, 255, 255),
+	},
+	Howitzer = {
+		Colors = {
+			Body = rgb(86, 96, 62), Treads = rgb(24, 24, 22), Wheels = rgb(50, 54, 40), Trim = rgb(40, 44, 30), Lights = rgb(255, 200, 80),
+			Tube = rgb(40, 44, 34), Brake = rgb(30, 30, 28), Hatch = rgb(60, 68, 44), CmdrHat = rgb(86, 96, 62),
+		},
+		Neon = { "Lights" },
+		Metal = { "Tube", "Brake" },
+		Extras = { "LongBarrel" },
+	},
+	Mech = {
+		Colors = {
+			Coat = rgb(70, 78, 92), Sleeve = rgb(52, 58, 70), Pad = rgb(230, 170, 30), Hat = rgb(52, 58, 70), Pants = rgb(52, 58, 70),
+			Boot = rgb(34, 38, 46), Belt = rgb(230, 170, 30), Spikes = rgb(34, 38, 46), Mace = rgb(255, 80, 40), Hand = rgb(34, 38, 46),
+			Skin = rgb(40, 44, 52), Nose = rgb(255, 60, 40), Beard = rgb(40, 44, 52), Fangs = rgb(200, 205, 215), Eyes = rgb(255, 60, 40),
+			Brows = rgb(230, 170, 30), Buckle = rgb(255, 60, 40),
+		},
+		Neon = { "Mace", "Eyes", "Nose", "Buckle" },
+		Metal = { "Coat", "Sleeve", "Pad", "Hat", "Pants", "Boot", "Spikes", "Hand", "Skin", "Beard" },
+		Extras = { "Cannons", "Dome" },
+		Light = rgb(255, 80, 40),
+	},
+	Cruiser = {
+		Colors = {
+			Body = rgb(60, 66, 78), Treads = rgb(16, 16, 18), Wheels = rgb(40, 44, 52), Trim = rgb(230, 170, 30), Lights = rgb(255, 240, 180),
+			Tube = rgb(30, 32, 38), Brake = rgb(230, 170, 30), Hatch = rgb(40, 44, 52), Spikes = rgb(200, 205, 215), CmdrHat = rgb(20, 20, 26),
+		},
+		Neon = { "Lights" },
+		Metal = { "Body", "Tube", "Hatch", "Spikes" },
+		Extras = { "Sponsons" },
+	},
+	Grasper = {
+		Colors = {
+			Skin = rgb(150, 170, 150), Hand = rgb(110, 140, 110), Nose = rgb(90, 110, 90), Beard = rgb(60, 70, 60), Brows = rgb(20, 26, 20),
+			Hat = rgb(30, 20, 40), Coat = rgb(44, 30, 56), Sleeve = rgb(44, 30, 56), Sack = rgb(24, 16, 30), Mask = rgb(14, 10, 18),
+			Pants = rgb(24, 16, 30), Boot = rgb(14, 10, 18), Belt = rgb(14, 10, 18), Eyes = rgb(140, 255, 120), Pupils = rgb(140, 255, 120),
+		},
+		Neon = { "Eyes", "Pupils" },
+		Horns = 0.7,
+		HornColor = rgb(30, 20, 40),
+		Light = rgb(140, 255, 120),
+	},
+	Grimbold = {
+		Colors = {
+			Coat = rgb(60, 70, 40), Sleeve = rgb(60, 70, 40), Pad = rgb(110, 60, 30), Hat = rgb(90, 20, 20), Pants = rgb(40, 36, 30),
+			Boot = rgb(20, 18, 16), Belt = rgb(110, 60, 30), Spikes = rgb(200, 205, 215), Mace = rgb(130, 135, 145), Beard = rgb(200, 200, 200),
+			Eyes = rgb(255, 60, 40), Buckle = GOLD,
+		},
+		Neon = { "Eyes", "Buckle" },
+		Metal = { "Mace", "Spikes", "Pad" },
+		Extras = { "Crown" },
+	},
+	Krumpus = {
+		Colors = {
+			Body = rgb(96, 30, 30), Treads = rgb(16, 16, 18), Wheels = rgb(60, 20, 20), Trim = GOLD, Lights = rgb(255, 240, 180),
+			Tube = rgb(30, 30, 34), Brake = GOLD, Hatch = rgb(60, 20, 20), Spikes = GOLD, CmdrHat = rgb(96, 30, 30), CmdrBeard = rgb(120, 125, 135),
+			CmdrBand = GOLD, CmdrArms = rgb(96, 30, 30),
+		},
+		Neon = { "Lights", "CmdrBand" },
+		Metal = { "Body", "Tube", "Hatch", "Spikes", "Trim", "Brake", "CmdrBeard" },
+		Extras = { "Sponsons", "Crown" },
+		Light = GOLD,
+	},
+	Skullwrench = {
+		Colors = {
+			Coat = rgb(26, 28, 34), Sleeve = rgb(26, 28, 34), Pad = rgb(160, 255, 60), Hat = rgb(26, 28, 34), Pants = rgb(26, 28, 34),
+			Boot = rgb(14, 15, 18), Belt = rgb(160, 255, 60), Spikes = rgb(160, 255, 60), Mace = rgb(160, 255, 60), Hand = rgb(14, 15, 18),
+			Skin = rgb(235, 225, 200), Nose = rgb(20, 20, 20), Beard = rgb(26, 28, 34), Fangs = rgb(235, 225, 200), Eyes = rgb(160, 255, 60),
+			Brows = rgb(20, 20, 20), Buckle = rgb(160, 255, 60),
+		},
+		Neon = { "Mace", "Eyes", "Buckle", "Spikes", "Belt", "Pad" },
+		Metal = { "Coat", "Sleeve", "Hat", "Pants", "Boot", "Hand", "Beard" },
+		Extras = { "Cannons", "Dome", "Crown" },
+		Light = rgb(160, 255, 60),
+	},
+	Malgrim = {
+		Colors = {
+			Skin = rgb(90, 14, 14), Hand = rgb(90, 14, 14), Nose = rgb(50, 6, 6), Coat = rgb(20, 6, 6), Sleeve = rgb(20, 6, 6),
+			Beard = rgb(10, 4, 4), Hat = rgb(10, 4, 4), Pad = rgb(10, 4, 4), Pants = rgb(10, 4, 4), Boot = rgb(6, 2, 2), Belt = EMBER,
+			Spikes = EMBER, Mace = rgb(255, 70, 20), Fangs = BONE, Eyes = rgb(255, 230, 60), Buckle = EMBER, Brows = EMBER,
+		},
+		Neon = { "Spikes", "Mace", "Eyes", "Buckle", "Belt", "Brows" },
+		Horns = 2,
+		HornCount = 4,
+		HornColor = BONE,
+		Wings = 1.6,
+		Fire = 16,
+		Light = EMBER,
+		Extras = { "Crown" },
+	},
+	Zargothrax = {
+		Colors = {
+			Skin = rgb(24, 10, 40), Hand = rgb(24, 10, 40), Nose = rgb(12, 4, 22), Coat = rgb(8, 4, 14), Sleeve = rgb(8, 4, 14),
+			Beard = rgb(40, 16, 70), Hat = rgb(8, 4, 14), Pad = rgb(8, 4, 14), Pants = rgb(8, 4, 14), Boot = rgb(4, 2, 8), Belt = rgb(190, 80, 255),
+			Spikes = rgb(190, 80, 255), Mace = rgb(190, 80, 255), Fangs = rgb(230, 210, 255), Eyes = rgb(255, 255, 255), Buckle = rgb(190, 80, 255),
+			Brows = rgb(190, 80, 255),
+		},
+		Neon = { "Spikes", "Mace", "Eyes", "Buckle", "Belt", "Brows" },
+		Horns = 2.2,
+		HornCount = 4,
+		HornColor = rgb(10, 4, 18),
+		Wings = 1.8,
+		Fire = 10,
+		Light = rgb(190, 80, 255),
+		Extras = { "Crown" },
+	},
 	Raider = {
 		Colors = {
 			Coat = rgb(38, 46, 34), Sleeve = rgb(38, 46, 34), Hat = rgb(52, 64, 42), Mask = rgb(14, 14, 16), Sack = rgb(84, 92, 60),
@@ -467,6 +622,109 @@ local function wings(model: Model, torso: BasePart, root: BasePart, scale: numbe
 	end
 end
 
+local STEEL = rgb(46, 50, 58)
+
+local function barrel(model: Model, anchor: BasePart, from: Vector3, dir: Vector3, length: number, thick: number, color: Color3, material: Enum.Material?): Part
+	local mid = from + dir * length / 2
+	local p = accessory(model, anchor, Vector3.new(length, thick, thick), CFrame.lookAt(mid, mid + dir) * CFrame.Angles(0, math.pi / 2, 0), color, material or Enum.Material.Metal)
+	p.Shape = Enum.PartType.Cylinder
+	return p
+end
+
+-- The hardware that turns a gnome into a skater, a mech or a land cruiser
+local function extras(model: Model, root: BasePart, kind: Config.GnomeKind, extra: string, head: BasePart?, torso: BasePart?, named: { [string]: BasePart })
+	local up, right, forward = root.CFrame.UpVector, root.CFrame.RightVector, root.CFrame.LookVector
+	local s = kind.Scale
+	local look = LOOKS[kind.Id]
+	local glow = look.Light or EMBER
+	if extra == "Board" then
+		local cf, size = model:GetBoundingBox()
+		local deck = Vector3.new(root.Position.X, cf.Position.Y - size.Y / 2 + 0.12 * s, root.Position.Z)
+		accessory(model, root, Vector3.new(1.1 * s, 0.14 * s, 3.2 * s), CFrame.lookAt(deck, deck + forward), rgb(255, 60, 140), Enum.Material.Wood)
+		accessory(model, root, Vector3.new(1.12 * s, 0.05 * s, 2.2 * s), CFrame.lookAt(deck + up * 0.08 * s, deck + up * 0.08 * s + forward), rgb(20, 20, 22))
+		for _, z in { -1, 1 } do
+			for _, x in { -1, 1 } do
+				local at = deck + forward * z * 1.1 * s + right * x * 0.45 * s - up * 0.14 * s
+				local wheel = accessory(model, root, Vector3.new(0.14 * s, 0.3 * s, 0.3 * s), CFrame.lookAt(at, at + forward), rgb(60, 220, 255), Enum.Material.Neon)
+				wheel.Shape = Enum.PartType.Cylinder
+			end
+		end
+		model:SetAttribute("Skate", true)
+	elseif extra == "Cannons" and torso then
+		local t = (torso.Size.X + torso.Size.Y + torso.Size.Z) / 3
+		for _, side in { -1, 1 } do
+			local at = torso.Position + up * t * 0.62 + right * side * t * 0.72
+			accessory(model, torso, Vector3.new(t * 0.5, t * 0.45, t * 0.9), CFrame.lookAt(at, at + forward), STEEL, Enum.Material.Metal)
+			for _, dy in { -1, 1 } do
+				local tube = barrel(model, torso, at + forward * t * 0.4 + up * dy * t * 0.1, forward, t * 1.1, t * 0.14, rgb(20, 20, 24))
+				if side == 1 and dy == 1 then
+					local muzzle = Instance.new("Attachment")
+					muzzle.Name = "Muzzle"
+					muzzle.Parent = tube
+					muzzle.WorldPosition = at + forward * t * 1.5
+				end
+			end
+			accessory(model, torso, Vector3.new(t * 0.52, t * 0.08, t * 0.6), CFrame.lookAt(at + up * t * 0.25, at + up * t * 0.25 + forward), glow, Enum.Material.Neon)
+		end
+	elseif extra == "Dome" and head then
+		local h = (head.Size.X + head.Size.Y + head.Size.Z) / 3
+		local dome = accessory(model, head, Vector3.one * h * 1.25, CFrame.new(head.Position + up * h * 0.1), glow, Enum.Material.Glass)
+		dome.Shape = Enum.PartType.Ball
+		dome.Transparency = 0.6
+	elseif extra == "Pack" and torso then
+		local t = (torso.Size.X + torso.Size.Y + torso.Size.Z) / 3
+		local at = torso.Position - forward * t * 0.6 + up * t * 0.15
+		accessory(model, torso, Vector3.new(t * 0.9, t * 0.9, t * 0.45), CFrame.lookAt(at, at + forward), STEEL, Enum.Material.Metal)
+		for _, side in { -1, 1 } do
+			local jet = barrel(model, torso, at + right * side * t * 0.28 - up * t * 0.3, -up, t * 0.5, t * 0.28, glow, Enum.Material.Neon)
+			jet.Transparency = 0.1
+			-- Shoulder plates
+			local pad = torso.Position + up * t * 0.55 + right * side * t * 0.7
+			accessory(model, torso, Vector3.new(t * 0.55, t * 0.3, t * 0.7), CFrame.lookAt(pad, pad + forward) * CFrame.Angles(0, 0, -side * 0.35), look.Colors.Coat or STEEL, Enum.Material.Metal)
+		end
+	elseif extra == "LongBarrel" then
+		local tube = named.Tube or root
+		local from = tube.Position + up * 0.6 * s
+		local dir = (forward + up * 0.45).Unit
+		barrel(model, tube, from - dir * 2 * s, dir, 13 * s, 0.9 * s, look.Colors.Tube or STEEL)
+		barrel(model, tube, from - dir * 2.2 * s, dir, 4 * s, 1.5 * s, look.Colors.Body or STEEL)
+		barrel(model, tube, from + dir * 10.4 * s, dir, 1.2 * s, 1.4 * s, rgb(24, 24, 24))
+		-- Trail legs dug in behind
+		for _, side in { -1, 1 } do
+			local a = root.Position - forward * 3 * s + right * side * 1.5 * s
+			local b = root.Position - forward * 9 * s + right * side * 4 * s - up * (root.Size.Y / 2 + 0.6 * s)
+			accessory(model, root, Vector3.new(0.5 * s, 0.5 * s, (b - a).Magnitude), CFrame.lookAt((a + b) / 2, b), look.Colors.Body or STEEL, Enum.Material.Metal)
+			accessory(model, root, Vector3.new(1.6 * s, 0.3 * s, 1.2 * s), CFrame.lookAt(b, b + forward), rgb(24, 24, 24), Enum.Material.Metal)
+		end
+	elseif extra == "Sponsons" then
+		local hull = named.Body or root
+		local w, l, h = root.Size.X, root.Size.Z, root.Size.Y
+		for _, side in { -1, 1 } do
+			for _, along in { -0.18, 0.22 } do
+				local at = root.Position + right * side * w * 0.52 + forward * l * along + up * h * 0.25
+				accessory(model, hull, Vector3.new(w * 0.2, h * 0.5, l * 0.16), CFrame.lookAt(at, at + forward), look.Colors.Body or STEEL, Enum.Material.Metal)
+				barrel(model, hull, at + forward * l * 0.06, forward, l * 0.26, h * 0.12, rgb(20, 20, 24))
+			end
+		end
+		-- Bridge tower with a lit window band, and a stack
+		local bridge = root.Position - forward * l * 0.3 + up * h * 1.25
+		accessory(model, hull, Vector3.new(w * 0.5, h * 1.1, l * 0.2), CFrame.lookAt(bridge, bridge + forward), look.Colors.Hatch or STEEL, Enum.Material.Metal)
+		accessory(model, hull, Vector3.new(w * 0.52, h * 0.16, l * 0.21), CFrame.lookAt(bridge + up * h * 0.25, bridge + up * h * 0.25 + forward), rgb(255, 240, 180), Enum.Material.Neon)
+		barrel(model, hull, bridge - forward * l * 0.08 + up * h * 0.5, up, h * 0.9, w * 0.1, rgb(20, 20, 24))
+	elseif extra == "Crown" then
+		local anchor = head or named.CmdrHat or root
+		local h = if head then (head.Size.X + head.Size.Y + head.Size.Z) / 3 else 1.2 * s
+		local top = anchor.Position + up * h * (if head then 0.62 else 0.9)
+		local band = barrel(model, anchor, top - up * h * 0.08, up, h * 0.16, h * 0.9, GOLD, Enum.Material.Neon)
+		band.Transparency = 0.1
+		for i = 0, 5 do
+			local a = i / 6 * math.pi * 2
+			local at = top + (right * math.cos(a) + forward * math.sin(a)) * h * 0.38 + up * h * 0.22
+			accessory(model, anchor, Vector3.new(h * 0.12, h * 0.5, h * 0.12), CFrame.lookAt(at, at + forward), GOLD, Enum.Material.Neon)
+		end
+	end
+end
+
 local function restyle(model: Model, root: BasePart, kind: Config.GnomeKind)
 	local look = LOOKS[kind.Id]
 	if not look then
@@ -474,12 +732,14 @@ local function restyle(model: Model, root: BasePart, kind: Config.GnomeKind)
 	end
 	local head: BasePart? = nil
 	local torso: BasePart? = nil
+	local named: { [string]: BasePart } = {}
 	local painted = false
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") and d ~= root then
 			local key = string.match(d.Name, "_(%w+)$")
 			if key then
 				painted = true
+				named[key] = d
 				local color = look.Colors[key]
 				if color then
 					d.Color = color
@@ -518,6 +778,9 @@ local function restyle(model: Model, root: BasePart, kind: Config.GnomeKind)
 	end
 	if torso and look.Wings then
 		wings(model, torso, root, look.Wings)
+	end
+	for _, extra in look.Extras or {} do
+		extras(model, root, kind, extra, head, torso, named)
 	end
 	if torso and look.Fire then
 		local fire = Instance.new("Fire")
@@ -589,9 +852,9 @@ end
 local function healthBar(root: BasePart, kind: Config.GnomeKind): (Frame, TextLabel)
 	local big = Config.GnomeBase(kind) == "Tank"
 	local billboard = Instance.new("BillboardGui")
-	billboard.Size = UDim2.fromOffset(if big then 110 else 60, 22)
-	billboard.StudsOffset = Vector3.new(0, if big then 7 else 3.6 * kind.Scale, 0)
-	billboard.MaxDistance = 150
+	billboard.Size = UDim2.fromOffset(if kind.Boss then 260 elseif big then 110 else 60, 22)
+	billboard.StudsOffset = Vector3.new(0, if big then 7 * kind.Scale else 3.6 * kind.Scale, 0)
+	billboard.MaxDistance = if kind.Boss then 400 else 150
 	billboard.AlwaysOnTop = true
 	billboard.Adornee = root
 	local label = Instance.new("TextLabel")
@@ -601,7 +864,7 @@ local function healthBar(root: BasePart, kind: Config.GnomeKind): (Frame, TextLa
 	label.TextScaled = true
 	label.TextColor3 = Color3.fromRGB(255, 80, 80)
 	label.TextStrokeTransparency = 0.3
-	label.Text = ""
+	label.Text = if kind.Boss then string.upper(kind.Name) else ""
 	label.Parent = billboard
 	local back = Instance.new("Frame")
 	back.Position = UDim2.fromOffset(0, 14)
@@ -748,9 +1011,117 @@ end
 
 -- ── Lifecycle ────────────────────────────────────────────────────────────
 
+-- ── Grabbing ─────────────────────────────────────────────────────────────
+
+local function ownerHumanoid(raid: Raid): Humanoid?
+	local character = raid.Hooks.Owner.Character
+	return if character then character:FindFirstChildOfClass("Humanoid") else nil
+end
+
+local function applyGrab(raid: Raid)
+	raid.Hooks.Owner:SetAttribute("Grabbed", raid.Latched)
+	local humanoid = ownerHumanoid(raid)
+	if not humanoid then
+		raid.BaseSpeed = nil
+		return
+	end
+	if raid.Latched > 0 then
+		raid.BaseSpeed = raid.BaseSpeed or humanoid.WalkSpeed
+		humanoid.WalkSpeed = (raid.BaseSpeed :: number) * Config.Grab.Slow ^ math.min(raid.Latched, 2)
+	elseif raid.BaseSpeed then
+		humanoid.WalkSpeed = raid.BaseSpeed
+		raid.BaseSpeed = nil
+	end
+end
+
+local function setGroup(g: Gnome, group: string)
+	for _, d in g.Model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CollisionGroup = group
+		end
+	end
+end
+
+local function unlatch(raid: Raid, g: Gnome, thrown: boolean)
+	local latch = g.Latch
+	if not latch then
+		return
+	end
+	g.Latch = nil
+	for _, c in latch.Conns do
+		c:Disconnect()
+	end
+	raid.Latched = math.max(raid.Latched - 1, 0)
+	applyGrab(raid)
+	if not g.Model.Parent then
+		return
+	end
+	g.Model:SetAttribute("Action", "")
+	setGroup(g, "Gnomes")
+	if thrown then
+		-- Flung off backwards, and it lies there seeing stars
+		local cf = g.Root.CFrame
+		local back = flat(-cf.LookVector)
+		local at = cf.Position + (if back.Magnitude > 0.1 then back.Unit else Vector3.xAxis) * 7
+		g.Root.CFrame = CFrame.new(at.X, cf.Position.Y + 1, at.Z)
+		g.StunUntil = os.clock() + Config.Grab.Stun
+		g.Label.Text = "DAZED"
+		raid.Hooks.Fx("Boom", g.Root.Position, 2)
+	end
+	g.Root.Anchored = false
+	pcall(function()
+		g.Root:SetNetworkOwner(nil)
+	end)
+end
+
+local function latch(raid: Raid, g: Gnome, root: BasePart)
+	local humanoid = ownerHumanoid(raid)
+	if g.Latch or not humanoid then
+		return
+	end
+	local slot = raid.Latched
+	local record = { Conns = {} :: { RBXScriptConnection }, Jumps = 0 }
+	g.Latch = record
+	raid.Latched += 1
+	g.Path = nil
+	g.Root.Anchored = true
+	setGroup(g, "GnomeLatched")
+	g.Model:SetAttribute("Action", "Steal") -- both hands scrabbling
+	g.Label.Text = "JUMP!"
+	-- Hangs off your back; the next ones take a shoulder each
+	local side = if slot == 0 then 0 elseif slot % 2 == 1 then -0.9 else 0.9
+	local offset = CFrame.new(side, 0.4 + (slot // 3) * 0.8, 1.1) * CFrame.Angles(math.rad(-12), 0, 0)
+	table.insert(record.Conns, RunService.Heartbeat:Connect(function()
+		if root.Parent and g.Alive then
+			g.Root.CFrame = root.CFrame * offset
+		end
+	end))
+	table.insert(record.Conns, humanoid.StateChanged:Connect(function(_, new)
+		if new == Enum.HumanoidStateType.Jumping and g.Latch == record then
+			record.Jumps += 1
+			if record.Jumps >= Config.Grab.Jumps then
+				unlatch(raid, g, true)
+			end
+		end
+	end))
+	applyGrab(raid)
+	raid.Hooks.Notify(`A {g.Kind.Name} is on your back! JUMP to shake it off!`, "alert")
+end
+
+local function setBoss(raid: Raid, g: Gnome?)
+	raid.Boss = g
+	local owner = raid.Hooks.Owner
+	owner:SetAttribute("BossName", if g then g.Kind.Name else "")
+	owner:SetAttribute("BossHealth", if g then math.clamp(g.Health / g.MaxHealth, 0, 1) else 0)
+end
+
 local function remove(raid: Raid, g: Gnome)
 	if not g.Alive then
 		return
+	end
+	unlatch(raid, g, false)
+	if raid.Boss == g then
+		setBoss(raid, nil)
 	end
 	g.Alive = false
 	raid.Gnomes[g.Model] = nil
@@ -763,8 +1134,12 @@ local function kill(raid: Raid, g: Gnome)
 	if not g.Alive then
 		return
 	end
-	raid.Hooks.Fx("Poof", g.Root.Position, g.Bounty, Config.GnomeBase(g.Kind) == "Tank")
+	raid.Hooks.Fx("Poof", g.Root.Position, g.Bounty, Config.GnomeBase(g.Kind) == "Tank" or g.Kind.Boss == true)
 	raid.Hooks.AddCash(g.Bounty)
+	if g.Kind.Boss then
+		raid.Hooks.Fx("Boom", g.Root.Position, 10 * g.Kind.Scale)
+		raid.Hooks.Notify(`{g.Kind.Name} HAS FALLEN!  +{Format.Money(g.Bounty)}`, "good")
+	end
 	returnGpus(raid, g, true)
 	remove(raid, g)
 end
@@ -790,6 +1165,9 @@ local function startFlee(raid: Raid, g: Gnome)
 end
 
 local function escape(raid: Raid, g: Gnome)
+	if g.Kind.Boss then
+		raid.Hooks.Notify(`{g.Kind.Name} withdraws into the fog. It will be back.`, "bad")
+	end
 	for _, item in g.Carrying do
 		raid.Hooks.Notify(`A gnome escaped with your {gpuName(item.Gpu)}!`, "bad")
 	end
@@ -956,16 +1334,17 @@ local function fireShell(raid: Raid, g: Gnome, target: Vector3, slot: string?)
 	local muzzle = g.Model:FindFirstChild("Muzzle", true) :: Attachment?
 	local from = if muzzle then muzzle.WorldPosition else g.Root.Position
 	local flight = 1.1 + (target - from).Magnitude / 80
-	raid.Hooks.Fx("Shell", from, target, flight, R.ShellSplash)
+	local splash = g.Kind.Splash or R.ShellSplash
+	raid.Hooks.Fx("Shell", from, target, flight, splash)
 	g.Model:SetAttribute("ShotAt", os.clock())
 	local damage = g.Kind.ShotDamage or 30
 	task.delay(flight, function()
 		if not raid.Running then
 			return
 		end
-		damageOwner(raid, target, R.ShellSplash, damage)
+		damageOwner(raid, target, splash, damage)
 		for _, t in raid.Hooks.GetTurrets() do
-			if (t.Position - target).Magnitude <= R.ShellSplash + 3 then
+			if (t.Position - target).Magnitude <= splash + 3 then
 				raid.Hooks.DamageTurret(t, damage * TURRET_DAMAGE_MULT)
 			end
 		end
@@ -1039,6 +1418,69 @@ local function tankThink(raid: Raid, g: Gnome)
 	end
 end
 
+-- Runs you down and climbs on. Slows you and chews until you jump it loose.
+local function grabThink(raid: Raid, g: Gnome, dt: number)
+	local root = ownerRoot(raid)
+	if g.Latch then
+		local humanoid = ownerHumanoid(raid)
+		if not root or not humanoid then
+			unlatch(raid, g, false)
+			return
+		end
+		humanoid:TakeDamage((g.Kind.Grab or 5) * dt)
+		return
+	end
+	if os.clock() < g.StunUntil then
+		stop(g)
+		return
+	end
+	if g.Label.Text == "DAZED" then
+		g.Label.Text = ""
+	end
+	if not root then
+		moveTo(g, center(raid))
+		return
+	end
+	local dist = (root.Position - g.Root.Position).Magnitude
+	if dist <= Config.Grab.Reach * math.max(g.Kind.Scale, 1) then
+		latch(raid, g, root)
+	elseif dist < 25 then
+		g.Humanoid:MoveTo(root.Position) -- close enough to just sprint at you
+	else
+		moveTo(g, root.Position)
+	end
+end
+
+local deploy: (raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number, near: Vector3?, summoned: boolean?) -> ()
+
+-- A boss keeps calling reinforcements up through the floor around it
+local function summon(raid: Raid, g: Gnome)
+	local kind: Config.GnomeKind? = nil
+	for _, k in Config.GnomeKinds do
+		if k.Id == g.Kind.Summons then
+			kind = k
+		end
+	end
+	if not kind then
+		return
+	end
+	local alive = 0
+	for _, other in raid.Gnomes do
+		if other.Summoned then
+			alive += 1
+		end
+	end
+	local compute = Config.ComputePower(raid.Hooks.GetRacks())
+	for _ = 1, Config.Boss.SummonCount do
+		if alive >= Config.Boss.MaxSummoned or raid.Count + raid.Spawning >= R.MaxAlive + Config.Boss.MaxSummoned then
+			return
+		end
+		alive += 1
+		raid.Spawning += 1
+		deploy(raid, kind, g.Root.Position, compute, g.Root.Position, true)
+	end
+end
+
 local function runGnome(raid: Raid, g: Gnome)
 	local last = os.clock()
 	while g.Alive and raid.Running do
@@ -1056,23 +1498,31 @@ local function runGnome(raid: Raid, g: Gnome)
 		if not g.Fleeing and now - g.Born > R.Lifetime then
 			startFlee(raid, g)
 		end
+		if g.Kind.Summons and not g.Fleeing and now >= g.NextSummon then
+			g.NextSummon = now + Config.Boss.SummonEvery
+			summon(raid, g)
+		end
+		local brain = Config.GnomeBrain(g.Kind)
 		if g.Fleeing then
+			unlatch(raid, g, false)
 			if flatDist(g.Root.Position, center(raid)) > R.EscapeRadius then
 				escape(raid, g)
 				break
 			end
 			moveTo(g, g.FleeGoal :: Vector3)
-		elseif g.Kind.Steals > 0 then
+		elseif brain == "Grab" then
+			grabThink(raid, g, dt)
+		elseif brain == "Thief" then
 			thiefThink(raid, g, dt)
-		elseif Config.GnomeBase(g.Kind) == "Soldier" then
+		elseif brain == "Soldier" then
 			soldierThink(raid, g)
-		elseif Config.GnomeBase(g.Kind) == "Tank" then
+		elseif brain == "Tank" then
 			tankThink(raid, g)
 		end
 	end
 end
 
-local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number)
+local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number): Gnome
 	local c = center(raid)
 	local model, root, humanoid = buildGnome(kind, at, c - at)
 	local mult = Config.GnomeMultiplier(compute)
@@ -1103,6 +1553,10 @@ local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compu
 		PathGoal = nil,
 		PathTime = 0,
 		Computing = false,
+		Latch = nil,
+		StunUntil = 0,
+		Summoned = false,
+		NextSummon = os.clock() + 5,
 		Agent = {
 			AgentRadius = radius,
 			AgentHeight = if isTank then 7 else 4.5 * kind.Scale,
@@ -1117,7 +1571,91 @@ local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compu
 	end)
 	raid.Gnomes[model] = g
 	raid.Count += 1
+	if kind.Boss then
+		setBoss(raid, g)
+		raid.Hooks.Notify(`BOSS:  {string.upper(kind.Name)}`, "alert")
+		if kind.Line then
+			raid.Hooks.Notify(`"{kind.Line}"`, "bad")
+		end
+	end
 	task.spawn(runGnome, raid, g)
+	return g
+end
+
+-- Somewhere a tunnelling gnome can come up: by you if it's after you, else in
+-- among the racks. Nil if every spot tried is sealed by a thumper.
+local function burrowSpot(raid: Raid, kind: Config.GnomeKind, near: Vector3?): Vector3?
+	local B = Config.Burrow
+	local around, minR, maxR = center(raid), B.MinRadius, B.MaxRadius
+	local root = ownerRoot(raid)
+	if near then
+		around, minR, maxR = near, 5 + 2 * kind.Scale, 12 + 2 * kind.Scale
+	elseif Config.GnomeBrain(kind) == "Grab" and root then
+		around, minR, maxR = root.Position, 7, 14
+	end
+	local racks = raid.Hooks.GetRacks()
+	for _ = 1, 14 do
+		local a = raid.Rng:NextNumber(0, math.pi * 2)
+		local r = raid.Rng:NextNumber(minR, maxR)
+		local spot = Vector3.new(around.X + math.cos(a) * r, GROUND_Y, around.Z + math.sin(a) * r)
+		local ok = true
+		for _, t in raid.Hooks.GetTurrets() do
+			local tt = t.Type
+			if flatDist(t.Position, spot) < tt.Footprint / 2 + 2 then
+				ok = false
+			elseif tt.NoBurrow and not t.Disabled and t.Record.Cable == 2 and flatDist(t.Position, spot) <= tt.Range then
+				ok = false
+			end
+		end
+		for slot in racks do
+			if ok and flatDist(rackPosition(raid, slot), spot) < 4 + kind.Scale then
+				ok = false
+			end
+		end
+		-- Not up through the desk, the core or the rest of the furniture
+		for _, fixture in { Config.Build.Core, Config.Build.Breaker, Config.Build.Depot, Config.Build.Desk, Config.MatrixSpot } do
+			local at = (raid.Hooks.Origin * CFrame.new(fixture.X, GROUND_Y, fixture.Z)).Position
+			if ok and flatDist(at, spot) < 6 + 1.5 * kind.Scale then
+				ok = false
+			end
+		end
+		if ok then
+			return spot
+		end
+	end
+	return nil
+end
+
+-- Puts one gnome into the raid: walking in from `at`, or up through the floor.
+-- Always settles one count of raid.Spawning.
+function deploy(raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number, near: Vector3?, summoned: boolean?)
+	local owner = raid.Hooks.Owner
+	local spot = if kind.Burrow or near then burrowSpot(raid, kind, near) else nil
+	if not spot then
+		raid.Spawning -= 1
+		if near then
+			-- Summoned into sealed ground: it never arrives
+			owner:SetAttribute("GnomesLeft", raid.Count + raid.Spawning)
+			return
+		end
+		spawnGnome(raid, kind, at, compute).Summoned = summoned == true
+		owner:SetAttribute("GnomesLeft", raid.Count + raid.Spawning)
+		return
+	end
+	raid.Hooks.Fx("Burrow", spot, Config.Burrow.Warning, kind.Scale)
+	task.delay(Config.Burrow.Warning, function()
+		raid.Spawning -= 1
+		if raid.Running then
+			local g = spawnGnome(raid, kind, spot, compute)
+			g.Summoned = summoned == true
+			if summoned then
+				g.Bounty = math.floor(g.Bounty * 0.25)
+			end
+			g.Root.AssemblyLinearVelocity = Vector3.new(0, 28 + 6 * kind.Scale, 0)
+			raid.Hooks.Fx("Erupt", spot, kind.Scale)
+			owner:SetAttribute("GnomesLeft", raid.Count + raid.Spawning)
+		end
+	end)
 end
 
 -- ── Raid director ────────────────────────────────────────────────────────
@@ -1127,10 +1665,13 @@ local function compose(raid: Raid, compute: number): { Config.GnomeKind }
 	local unlocked = {}
 	local totalWeight = 0
 	for _, kind in Config.GnomeKinds do
-		if compute >= kind.UnlockCompute then
+		if compute >= kind.UnlockCompute and not kind.Boss then
 			table.insert(unlocked, kind)
 		end
 	end
+	table.sort(unlocked, function(a, b)
+		return a.UnlockCompute < b.UnlockCompute
+	end)
 	-- Only the newest few kinds turn up: the old guard retires as worse things arrive
 	while #unlocked > Config.RaidKinds do
 		table.remove(unlocked, 1)
@@ -1170,6 +1711,15 @@ end
 local function launch(raid: Raid, compute: number)
 	local list = compose(raid, compute)
 	local c = center(raid)
+	raid.RaidNumber += 1
+	local boss: Config.GnomeKind? = nil
+	if raid.RaidNumber % Config.Boss.Every == 0 then
+		for _, kind in Config.GnomeKinds do
+			if kind.Boss and compute >= kind.UnlockCompute and (not boss or kind.UnlockCompute > boss.UnlockCompute) then
+				boss = kind
+			end
+		end
+	end
 	local squads = math.clamp(math.ceil(#list / 10), 1, 3)
 	local angles = {}
 	for i = 1, squads do
@@ -1188,7 +1738,10 @@ local function launch(raid: Raid, compute: number)
 			table.insert(parts, `{n} {if n > 1 then plural else kind.Name}`)
 		end
 	end
-	raid.Hooks.Notify("RAID! " .. table.concat(parts, ", "), "alert")
+	raid.Hooks.Notify((if boss then "BOSS RAID! " else "RAID! ") .. table.concat(parts, ", "), "alert")
+	if boss then
+		table.insert(list, math.min(4, #list + 1), boss) -- it lets a few of the others go first
+	end
 
 	raid.Spawning = #list
 	raid.Hooks.Owner:SetAttribute("GnomesLeft", raid.Count + raid.Spawning)
@@ -1200,9 +1753,7 @@ local function launch(raid: Raid, compute: number)
 			local a = angles[(i - 1) % squads + 1] + raid.Rng:NextNumber(-0.12, 0.12)
 			local r = R.SpawnRadius + raid.Rng:NextNumber(-8, 8)
 			local at = c + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
-			raid.Spawning -= 1
-			spawnGnome(raid, kind, at, compute)
-			raid.Hooks.Owner:SetAttribute("GnomesLeft", raid.Count + raid.Spawning)
+			deploy(raid, kind, at, compute)
 			task.wait(if Config.GnomeBase(kind) == "Tank" then 1.2 else 0.35)
 		end
 	end)
@@ -1279,7 +1830,14 @@ function GnomeService.Start(hooks: Hooks): Raid
 		Running = true,
 		Folder = folder,
 		Rng = Random.new(),
+		RaidNumber = 0,
+		Boss = nil,
+		Latched = 0,
+		BaseSpeed = nil,
 	}
+	hooks.Owner:SetAttribute("BossName", "")
+	hooks.Owner:SetAttribute("BossHealth", 0)
+	hooks.Owner:SetAttribute("Grabbed", 0)
 	hooks.Owner:SetAttribute("RaidState", "Calm")
 	hooks.Owner:SetAttribute("GnomesLeft", 0)
 	task.spawn(direct, raid)
@@ -1291,7 +1849,8 @@ end
 function GnomeService.SpawnKind(raid: Raid, id: string, offset: Vector3, compute: number)
 	for _, kind in Config.GnomeKinds do
 		if kind.Id == id then
-			spawnGnome(raid, kind, center(raid) + offset, compute)
+			raid.Spawning += 1
+			deploy(raid, kind, center(raid) + offset, compute)
 		end
 	end
 end
@@ -1299,6 +1858,7 @@ end
 function GnomeService.Stop(raid: Raid)
 	raid.Running = false
 	for _, g in raid.Gnomes do
+		unlatch(raid, g, false)
 		returnGpus(raid, g, false)
 		g.Alive = false
 		g.Model:Destroy()
@@ -1323,6 +1883,9 @@ function GnomeService.Damage(raid: Raid, g: Gnome, amount: number)
 	end
 	g.Health -= amount
 	g.Bar.Size = UDim2.fromScale(math.clamp(g.Health / g.MaxHealth, 0, 1), 1)
+	if raid.Boss == g then
+		raid.Hooks.Owner:SetAttribute("BossHealth", math.clamp(g.Health / g.MaxHealth, 0, 1))
+	end
 	if g.Health <= 0 then
 		kill(raid, g)
 	end

@@ -23,8 +23,8 @@ The desk computer also runs **Upgrades** (gun, armor, carrying capacity, network
 **Turret Depot**: turrets ship as crates too, and are set down by carrying one out and clicking the floor.
 A turret does nothing until it has power: click its junction box to pull a cable, then click the
 breaker cabinet. Each turret draws watts (`Config.TurretTypes[].Watts`) from the same grid as the racks,
-so a short grid slows both the GPUs and the turrets' fire rate. There are ten turrets; the six later
-ones reuse the first four's mechanics through a `Base` field.
+so a short grid slows both the GPUs and the turrets' fire rate. Later turrets reuse an earlier one's
+mechanics through a `Base` field.
 
 Every working GPU puts traffic on the **network core**. Past the core's capacity GPU income is
 throttled, so the core has to be upgraded as compute grows (`Config.CoreTiers`).
@@ -55,11 +55,29 @@ field says which level it needs.
 
 ## Gnome kinds
 
-Thirteen kinds in `Config.GnomeKinds`, unlocked by compute: thieves, soldiers, brutes and tanks, then a
+The rank and file in `Config.GnomeKinds`, unlocked by compute: thieves, soldiers, brutes and tanks, then a
 military line (Raider, Commando, Exo-Gnome, Siege Tank), then demons (Imp, Hellfire Cultist, Pit Fiend,
 Hell Engine, Gnome Archdemon). Each later kind names one of the first four as its `Base` for its rig,
 animation and behaviour; `GnomeService` repaints the rig and adds horns, wings and fire (`LOOKS`).
 A raid draws only from the newest `Config.RaidKinds` kinds.
+
+Some kinds do more than walk in and steal:
+
+- **Burrowers** (`Burrow`): Mole Gnomes and Grave Graspers crack the floor for a moment, then erupt
+  next to the racks or next to you. A powered Seismic Thumper seals the floor inside its ring.
+- **Grabbers** (`Grab`): Clingers and Graspers climb on your back, slow you and chew. Jump three times
+  to throw one off.
+- **Skater Gnome**: a thief on a skateboard, about twice as fast as anything else early on.
+- **War machines**: Power Suit Gnome, Gnome Howitzer (shells you from the fog, range 230),
+  Gnome Mech, Land Cruiser.
+- **Bosses** (`Boss`): every fourth raid is led by the strongest boss your compute has earned:
+  Grimbold the Rack-Reaper, Generalissimo Krumpus Ironbeard, Dr. Vexnik Skullwrench, Malgrim Devourer
+  of Uptime, Zargothrax the Unpatched. A boss has a health bar at the top of the screen and keeps
+  summoning reinforcements up through the floor (`Config.Boss`).
+
+Turrets built for these: Seismic Thumper and Tectonic Hammer (area slam, no burrowing in range),
+Long Tom Counter-Battery (out-ranges howitzers), Orbital Uplink and Judgement Array (strike the
+biggest thing anywhere on the floor).
 
 ## Gnome models
 
@@ -78,4 +96,5 @@ game.ServerStorage.TycoonDebug:Invoke("Kit", 2)       -- an empty, unwired rack 
 game.ServerStorage.TycoonDebug:Invoke("Raid")
 game.ServerStorage.TycoonDebug:Invoke("Turrets")      -- one of every turret, not yet cabled
 game.ServerStorage.TycoonDebug:Invoke("Spawn", "Imp") -- one gnome of that kind (every kind if omitted)
+game.ServerStorage.TycoonDebug:Invoke("Spawn", "Krumpus") -- a boss: Grimbold, Krumpus, Skullwrench, Malgrim, Zargothrax
 ```

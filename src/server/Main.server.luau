@@ -580,6 +580,7 @@ end)
 --   game.ServerStorage.TycoonDebug:Invoke("Raid")           -- next raid in a few seconds
 --   game.ServerStorage.TycoonDebug:Invoke("Turrets")        -- one of every turret, uncabled
 --   game.ServerStorage.TycoonDebug:Invoke("Spawn", "Imp")   -- a gnome of that kind (all kinds if nil)
+--   game.ServerStorage.TycoonDebug:Invoke("Spawn", "Grimbold") -- a boss: Grimbold, Krumpus, Skullwrench, Malgrim, Zargothrax
 if game:GetService("RunService"):IsStudio() then
 	local debug = Instance.new("BindableFunction")
 	debug.Name = "TycoonDebug"
@@ -626,13 +627,13 @@ if game:GetService("RunService"):IsStudio() then
 		elseif command == "Turrets" then
 			-- one of every turret in a row behind the racks, not yet cabled
 			for i, tt in Config.TurretTypes do
-				TurretService.Place(session.Defense, tt, -40 + i * 8, 36)
+				TurretService.Place(session.Defense, tt, -64 + i * 8, 36)
 			end
 		elseif command == "Spawn" then
 			-- one of every gnome kind in a line (or just the named one), for looking at
 			local n = 0
 			for _, kind in Config.GnomeKinds do
-				if value == nil or value == kind.Id then
+				if (value == nil and not kind.Boss) or value == kind.Id then
 					GnomeService.SpawnKind(session.Raid, kind.Id, Vector3.new(-48 + n * 8, 0, 40), 0)
 					n += 1
 				end

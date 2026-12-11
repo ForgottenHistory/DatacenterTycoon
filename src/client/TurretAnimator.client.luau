@@ -10,12 +10,13 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")) :: any
 local Fx = require(script.Parent:WaitForChild("Fx")) :: any
 local Sfx = require(script.Parent:WaitForChild("Sfx")) :: any
 local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Effects") :: RemoteEvent
 
-local TURN_SPEED = { Sentry = 9, Flamer = 6, AntiTank = 2.2, Tesla = 0 }
-local RECOIL = { Sentry = 0.25, Flamer = 0, AntiTank = 1.1, Tesla = 0 }
+local TURN_SPEED = { Sentry = 9, Flamer = 6, AntiTank = 2.2, Tesla = 0, Thumper = 0, Orbital = 1.6 }
+local RECOIL = { Sentry = 0.25, Flamer = 0, AntiTank = 1.1, Tesla = 0, Thumper = 0, Orbital = 0 }
 
 type TurretAnim = {
 	Model: Model,
@@ -40,7 +41,7 @@ local function track(model: Instance)
 		Model = model,
 		Kind = (model:GetAttribute("TurretBase") :: string?) or (model:GetAttribute("TurretType") :: string?) or "Sentry",
 		Head = head,
-		Base = if head then head:GetPivot() else nil,
+		Base = nil, -- read once the head's pivot part has arrived
 		Yaw = 0,
 		Droop = 0,
 		Recoil = 0,
@@ -122,7 +123,21 @@ remote.OnClientEvent:Connect(function(kind: string, shots: any)
 		if not from then
 			continue
 		end
-		if turretKind == "Tesla" then
+		local tint = Color3.fromRGB(255, 200, 60)
+		local tt = Config.GetTurret(model:GetAttribute("TurretType"))
+		if tt then
+			tint = tt.Color
+		end
+		if turretKind == "Thumper" then
+			Fx.Ring(points[1], points[2].X, tint, 0.45)
+			Fx.Ring(points[1], points[2].X * 0.6, Color3.fromRGB(90, 86, 80), 0.6)
+			Sfx.PlayAt("Explosion", points[1], 0.6)
+		elseif turretKind == "Orbital" then
+			Fx.Tracer(from, from + Vector3.new(0, 400, 0), tint, 0.35)
+			Fx.Strike(points[1], points[2].X, tint)
+			Sfx.PlayAt("Tesla", from, 0.6)
+			Sfx.PlayAt("Explosion", points[1], 0.7)
+		elseif turretKind == "Tesla" then
 			points[1] = from
 			lightning(points)
 			Sfx.PlayAt("Tesla", from)
@@ -149,7 +164,11 @@ RunService.RenderStepped:Connect(function(dt)
 			Sfx.SetLoop(model, "Flame", false)
 			continue
 		end
-		local head, base = t.Head, t.Base
+		local head = t.Head
+		if head and not t.Base and head.PrimaryPart then
+			t.Base = head:GetPivot()
+		end
+		local base = t.Base
 		local disabled = model:GetAttribute("Disabled") == true
 		if t.Kind == "Flamer" and base then
 			Sfx.SetLoop(model, "Flame", model:GetAttribute("Firing") == true and not disabled, base.Position)
@@ -166,8 +185,15 @@ RunService.RenderStepped:Connect(function(dt)
 			t.Yaw += math.clamp(diff, -turn * dt, turn * dt)
 		end
 		-- A knocked-out turret slumps forward
-		local droopTarget = if disabled and t.Kind ~= "Tesla" then -0.45 else 0
+		local droopTarget = if disabled and t.Kind ~= "Tesla" and t.Kind ~= "Thumper" then -0.45 else 0
 		t.Droop += (droopTarget - t.Droop) * math.min(dt * 4, 1)
+		if t.Kind == "Thumper" then
+			-- The weight drops on the shot and is winched back up; unpowered, it rests on the floor
+			t.Recoil = math.max(t.Recoil - dt * 0.9, 0)
+			local drop = if disabled then 1 else t.Recoil ^ 3
+			head:PivotTo(base * CFrame.new(0, -1.75 * drop, 0))
+			continue
+		end
 		t.Recoil = math.max(t.Recoil - dt * 5, 0)
 		head:PivotTo(base * CFrame.Angles(0, t.Yaw, 0) * CFrame.Angles(t.Droop, 0, 0) * CFrame.new(0, 0, t.Recoil * (RECOIL[t.Kind] or 0)))
 
