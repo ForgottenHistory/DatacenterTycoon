@@ -1979,6 +1979,21 @@ function GnomeService.SetWorldWave(id: string?)
 	worldWave = Config.GetWave(id)
 end
 
+-- Cuts the calm short: the "incoming" warning starts now. Returns the seconds
+-- skipped, or nil if there is no countdown worth skipping.
+function GnomeService.CallEarly(raid: Raid): number?
+	if raid.State ~= "Calm" or not raid.NextAt then
+		return nil
+	end
+	local now = os.clock()
+	local skipped = (raid.NextAt :: number) - R.WarningTime - now
+	if skipped < Config.SkipRaid.MinSeconds then
+		return nil
+	end
+	raid.NextAt = now + R.WarningTime -- the director sees this and sounds the warning
+	return skipped
+end
+
 -- Studio testing: the next raid will be this special wave, and starts in a few seconds
 function GnomeService.ForceWave(raid: Raid, id: string)
 	raid.ForceWave = id

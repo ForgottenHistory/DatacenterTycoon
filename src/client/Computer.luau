@@ -519,13 +519,13 @@ function Computer.Init(deps: Deps)
 					priceRow(item.Row, cost)
 				end
 			end
-			local extra = if wantTurrets then `   Turrets placed: {attr("TurretCount", 0)}/{Config.Defense.MaxTurrets}` else ""
+			local extra = if wantTurrets then `   Turrets placed: {attr("TurretCount", 0)}/{attr("TurretMax", Config.TurretPermits[1].Max)}` else ""
 			if group == "Power" then
 				local draw, supply = attr("PowerDraw", 0), attr("PowerSupply", 0)
 				extra = `   Power: {Format.Watts(draw)} of {Format.Watts(supply)}{if draw > supply then "  SHORT" else ""}`
 			end
 			if w.Status.TextColor3 == DARK then
-				w.Status.Text = `{footer}   Pallet: {attr("StockCount", 0)}/{Config.Build.StockMax} crates{extra}`
+				w.Status.Text = `{footer}   Pallet: {attr("StockCount", 0)}/{attr("StockMax", Config.Pallets[1].Slots)} crates{extra}`
 			end
 		end
 	end
@@ -605,7 +605,13 @@ function Computer.Init(deps: Deps)
 		line(3, "Carrying", Color3.fromRGB(196, 160, 110), Config.Packs, "PackTier", "BuyPack", function(x)
 			return `carry {x.Slots} part{if x.Slots == 1 then "" else "s"}`
 		end)
-		line(4, "Network core", Color3.fromRGB(40, 110, 230), Config.CoreTiers, "CoreTier", "BuyCore", function(x)
+		line(4, "Pallet", Color3.fromRGB(170, 130, 80), Config.Pallets, "PalletTier", "BuyPallet", function(x)
+			return `{x.Slots} crates`
+		end)
+		line(5, "Turret permit", Color3.fromRGB(255, 170, 60), Config.TurretPermits, "PermitTier", "BuyPermit", function(x)
+			return `{x.Max} turrets`
+		end)
+		line(6, "Network core", Color3.fromRGB(40, 110, 230), Config.CoreTiers, "CoreTier", "BuyCore", function(x)
 			return `{Format.Number(x.Capacity)} Gb`
 		end)
 		w.Refresh = function()
@@ -804,7 +810,7 @@ function Computer.Init(deps: Deps)
 			w.Refresh()
 		end
 	end
-	for _, name in { "Cash", "RackCost", "StockCount", "TurretCount", "WeaponTier", "ArmorTier", "PackTier", "CoreTier", "NetLoad", "NetCapacity", "MatrixLevel", "MatrixPaid", "PowerDraw", "PowerSupply", "WheelCost" } do
+	for _, name in { "Cash", "RackCost", "StockCount", "TurretCount", "WeaponTier", "ArmorTier", "PackTier", "PalletTier", "PermitTier", "StockMax", "TurretMax", "CoreTier", "NetLoad", "NetCapacity", "MatrixLevel", "MatrixPaid", "PowerDraw", "PowerSupply", "WheelCost" } do
 		player:GetAttributeChangedSignal(name):Connect(refresh)
 	end
 	table.insert(openHooks, function()

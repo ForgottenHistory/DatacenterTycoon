@@ -79,6 +79,8 @@ local function wherePosition(h: Hands, where: string): Vector3?
 		return (o * CFrame.new(B.Depot.X, 3, B.Depot.Z)).Position
 	elseif where == "Matrix" then
 		return (o * CFrame.new(Config.MatrixSpot.X, 3, Config.MatrixSpot.Z + 2)).Position
+	elseif where == "Trash" then
+		return (o * CFrame.new(Config.Trash.Spot.X, 3, Config.Trash.Spot.Z)).Position
 	elseif where == "Desk" then
 		return (o * CFrame.new(B.Desk.X, 3, B.Desk.Z + 2)).Position
 	end
@@ -119,6 +121,10 @@ end
 
 local function slots(h: Hands): number
 	return Config.Packs[h.Data.PackTier].Slots
+end
+
+local function palletSlots(h: Hands): number
+	return (Config.Pallets[h.Data.PalletTier] or Config.Pallets[1]).Slots
 end
 
 local function countRacks(h: Hands): number
@@ -243,6 +249,8 @@ function BuildService.Sync(h: Hands)
 	owner:SetAttribute("CarrySlots", slots(h))
 	owner:SetAttribute("PackTier", h.Data.PackTier)
 	owner:SetAttribute("StockCount", #h.Data.Stock)
+	owner:SetAttribute("StockMax", palletSlots(h))
+	owner:SetAttribute("PalletTier", h.Data.PalletTier)
 	owner:SetAttribute("RackCost", BuildService.RackCost(h))
 	owner:SetAttribute("WheelCost", BuildService.WheelCost(h))
 	local cable = h.Cable
@@ -342,8 +350,8 @@ function BuildService.Order(h: Hands, partId: any): (boolean, string?)
 	if (part.Level or 0) > h.Data.MatrixLevel then
 		return false, `Locked. The Matrix wants more from you first (level {part.Level})`
 	end
-	if #h.Data.Stock >= B.StockMax then
-		return false, "Delivery pallet is full. Pick some crates up first."
+	if #h.Data.Stock >= palletSlots(h) then
+		return false, "Delivery pallet is full. Pick some crates up first, or upgrade the pallet."
 	end
 	local cost = if part.Kind == "Rack" then BuildService.RackCost(h) elseif part.Kind == "Wheel" then BuildService.WheelCost(h) else part.Cost
 	local ok, err = spend(h, cost)
@@ -385,7 +393,7 @@ function BuildService.Drop(h: Hands): (boolean, string?)
 	if not near(h, "Depot") then
 		return false, "Get closer"
 	end
-	if #h.Data.Stock >= B.StockMax then
+	if #h.Data.Stock >= palletSlots(h) then
 		return false, "Delivery pallet is full"
 	end
 	local id = takeCarried(h, math.clamp(h.Active, 1, #h.Carry))
@@ -406,6 +414,33 @@ function BuildService.SetActive(h: Hands, index: any): (boolean, string?)
 	return true, nil
 end
 
+-- What a part sends back: half of what the next one of it would cost
+local function refundOf(h: Hands, part: Config.Part, share: number): number
+	local cost = if part.Kind == "Rack"
+		then Config.NextRackCost(countRacks(h) - 1)
+		elseif part.Kind == "Wheel" then Config.NextWheelCost(countWheels(h) - 1)
+		else part.Cost
+	return math.floor(cost * share)
+end
+
+-- Bins the part in hand at the trash can for part of its price back
+function BuildService.Trash(h: Hands): (boolean, string?)
+	if #h.Carry == 0 then
+		return false, "Carry a part here to throw it away"
+	end
+	if not near(h, "Trash") then
+		return false, "Get closer"
+	end
+	local index = math.clamp(h.Active, 1, #h.Carry)
+	local part = Config.GetPart(h.Carry[index])
+	local refund = if part then refundOf(h, part, Config.Trash.Refund) else 0 -- priced while it still counts
+	takeCarried(h, index)
+	h.Data.Cash += refund
+	PlotService.RenderCarry(h.Owner.Character, h.Carry)
+	changed(h)
+	return true, `Binned the {if part then part.Name else "part"} for {Format.Money(refund)}`
+end
+
 function BuildService.SellCrate(h: Hands, index: any): (boolean, string?)
 	local i = tonumber(index)
 	local id = if i then h.Data.Stock[i] else nil
@@ -416,11 +451,7 @@ function BuildService.SellCrate(h: Hands, index: any): (boolean, string?)
 	if not near(h, "Depot") then
 		return false, "Get closer"
 	end
-	local cost = if part.Kind == "Rack"
-		then Config.NextRackCost(countRacks(h) - 1)
-		elseif part.Kind == "Wheel" then Config.NextWheelCost(countWheels(h) - 1)
-		else part.Cost
-	local refund = math.floor(cost * B.SellRefund)
+	local refund = refundOf(h, part, B.SellRefund)
 	table.remove(h.Data.Stock, i)
 	h.Data.Cash += refund
 	PlotService.RenderStock(h.Plot, h.Data.Stock)
@@ -483,6 +514,23 @@ function BuildService.BuyPack(h: Hands): (boolean, string?)
 	h.Data.PackTier += 1
 	changed(h)
 	return true, `Got the {nextPack.Name}! Carry {nextPack.Slots} parts at once.`
+end
+
+function BuildService.BuyPallet(h: Hands): (boolean, string?)
+	local nextPallet = Config.Pallets[h.Data.PalletTier + 1]
+	if not nextPallet then
+		return false, "Already maxed out!"
+	end
+	if nextPallet.Level > h.Data.MatrixLevel then
+		return false, `Locked. The Matrix wants more from you first (level {nextPallet.Level})`
+	end
+	local ok, err = spend(h, nextPallet.Cost)
+	if not ok then
+		return false, err
+	end
+	h.Data.PalletTier += 1
+	changed(h)
+	return true, `Got the {nextPallet.Name}! The pallet holds {nextPallet.Slots} crates.`
 end
 
 function BuildService.PlaceKit(h: Hands, slot: any): (boolean, string?)
@@ -996,7 +1044,7 @@ end
 
 -- Adds a crate to the pallet (e.g. a GPU won back from a gnome). False if full.
 function BuildService.Store(h: Hands, partId: string): boolean
-	if #h.Data.Stock >= B.StockMax + 8 or not Config.GetPart(partId) then
+	if #h.Data.Stock >= palletSlots(h) + 8 or not Config.GetPart(partId) then
 		return false
 	end
 	table.insert(h.Data.Stock, partId)

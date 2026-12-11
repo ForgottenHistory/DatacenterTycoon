@@ -241,6 +241,19 @@ local function buildWarehouse(plot: Plot)
 	plot.Stock.Name = "Stock"
 	plot.Stock.Parent = model
 
+	-- Trash can: drop a part you don't want in here for half its price back
+	local t = Config.Trash.Spot
+	local binColor = Color3.fromRGB(70, 95, 80)
+	local bin = makePart("TrashCan", Vector3.new(2.6, 3.4, 2.6), o * CFrame.new(t.X, 1 + 1.7, t.Z), binColor, Enum.Material.Metal, model)
+	target(bin, "Trash", plot.Owner, "")
+	bin.CanCollide = true
+	decor(makePart("TrashRim", Vector3.new(2.9, 0.25, 2.9), bin.CFrame * CFrame.new(0, 1.75, 0), COLORS.RackFrame, Enum.Material.Metal, model))
+	decor(makePart("TrashMouth", Vector3.new(2.3, 0.05, 2.3), bin.CFrame * CFrame.new(0, 1.88, 0), Color3.fromRGB(15, 15, 18), nil, model))
+	for i = -1, 1 do
+		decor(makePart("TrashRib", Vector3.new(0.15, 2.8, 2.65), bin.CFrame * CFrame.new(i * 0.8, 0, 0), binColor:Lerp(Color3.new(0, 0, 0), 0.25), Enum.Material.Metal, model))
+	end
+	sign(bin, "TRASH", Color3.fromRGB(150, 220, 160), 3)
+
 	-- The desk: an old beige computer where parts, upgrades and turrets are ordered
 	local k = Config.Build.Desk
 	local wood = Color3.fromRGB(120, 85, 55)
@@ -599,9 +612,10 @@ end
 
 local function palletSpot(plot: Plot, index: number): CFrame
 	local d = Config.Build.Depot
+	local layer = (index - 1) // 12 -- a bigger pallet stacks crates on top of each other
 	local col = (index - 1) % 4
-	local row = (index - 1) // 4
-	return plot.Origin * CFrame.new(d.X - 3.15 + col * 2.1, 1.4, d.Z - 2.1 + row * 2.1)
+	local row = ((index - 1) % 12) // 4
+	return plot.Origin * CFrame.new(d.X - 3.15 + col * 2.1, 1.4 + layer * 1.15, d.Z - 2.1 + row * 2.1)
 end
 
 function PlotService.RenderStock(plot: Plot, stock: { string })

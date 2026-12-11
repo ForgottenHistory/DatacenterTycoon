@@ -216,13 +216,13 @@ Config.Hamsters = {
 	{ Id = "Ham1", Name = "Dwarf Hamster", Tier = 1, Cost = 45, Watts = 250, Color = Color3.fromRGB(226, 196, 150), Spin = 1.2 },
 	{ Id = "Ham2", Name = "Syrian Hamster", Tier = 2, Cost = 350, Watts = 900, Color = Color3.fromRGB(232, 150, 60), Spin = 1.8 },
 	{ Id = "Ham3", Name = "Gym Hamster", Tier = 3, Cost = 3000, Watts = 3500, Color = Color3.fromRGB(140, 90, 60), Spin = 2.6 },
-	{ Id = "Ham4", Name = "Cyber Hamster", Tier = 4, Cost = 28000, Watts = 15000, Color = Color3.fromRGB(150, 160, 175), Spin = 3.6 },
-	{ Id = "Ham5", Name = "Nuclear Hamster", Tier = 5, Cost = 300000, Watts = 70000, Color = Color3.fromRGB(120, 255, 90), Spin = 5 },
-	{ Id = "Ham6", Name = "Quantum Hamster", Tier = 6, Cost = 4000000, Watts = 400000, Color = Color3.fromRGB(190, 110, 255), Spin = 7 },
-	{ Id = "Ham7", Name = "Void Hamster", Tier = 7, Cost = 60000000, Watts = 2500000, Color = Color3.fromRGB(70, 40, 120), Spin = 9 },
-	{ Id = "Ham8", Name = "Cosmic Hamster", Tier = 8, Cost = 1000000000, Watts = 15000000, Color = Color3.fromRGB(255, 120, 60), Spin = 11 },
-	{ Id = "Ham9", Name = "Chrono Hamster", Tier = 9, Cost = 20000000000, Watts = 100000000, Color = Color3.fromRGB(130, 210, 255), Spin = 14 },
-	{ Id = "Ham10", Name = "Hamster Prime", Tier = 10, Cost = 400000000000, Watts = 1000000000, Color = Color3.fromRGB(255, 255, 255), Spin = 18 },
+	{ Id = "Ham4", Name = "Cyber Hamster", Tier = 4, Cost = 28000, Watts = 12000, Color = Color3.fromRGB(150, 160, 175), Spin = 3.6 },
+	{ Id = "Ham5", Name = "Nuclear Hamster", Tier = 5, Cost = 300000, Watts = 30000, Color = Color3.fromRGB(120, 255, 90), Spin = 5 },
+	{ Id = "Ham6", Name = "Quantum Hamster", Tier = 6, Cost = 2500000, Watts = 75000, Color = Color3.fromRGB(190, 110, 255), Spin = 7 },
+	{ Id = "Ham7", Name = "Void Hamster", Tier = 7, Cost = 25000000, Watts = 180000, Color = Color3.fromRGB(70, 40, 120), Spin = 9 },
+	{ Id = "Ham8", Name = "Cosmic Hamster", Tier = 8, Cost = 260000000, Watts = 480000, Color = Color3.fromRGB(255, 120, 60), Spin = 11 },
+	{ Id = "Ham9", Name = "Chrono Hamster", Tier = 9, Cost = 3000000000, Watts = 1200000, Color = Color3.fromRGB(130, 210, 255), Spin = 14 },
+	{ Id = "Ham10", Name = "Hamster Prime", Tier = 10, Cost = 36000000000, Watts = 3000000, Color = Color3.fromRGB(255, 255, 255), Spin = 18 },
 } :: { Hamster }
 
 local hamstersById: { [string]: Hamster } = {}
@@ -239,7 +239,7 @@ end
 
 Config.Power = {
 	BaseSupply = 300, -- watts the breaker gives you for free
-	MaxWheels = 12,
+	MaxWheels = 20, -- each hamster tier powers about a dozen GPUs of its own tier
 	Columns = 4,
 	WheelCost = 60,
 	WheelGrowth = 1.5,
@@ -262,7 +262,7 @@ function Config.NextWheelCost(owned: number): number
 	return math.floor(Config.Power.WheelCost * Config.Power.WheelGrowth ^ math.max(owned, 0))
 end
 
--- Wheel keys are "W1".."W12"
+-- Wheel keys are "W1".."W20"
 function Config.WheelIndex(key: any): number?
 	local n = if type(key) == "string" then tonumber(string.match(key, "^W(%d+)$")) else nil
 	return if n and n >= 1 and n <= Config.Power.MaxWheels then n else nil
@@ -323,13 +323,13 @@ Config.CoreTiers = {
 	{ Tier = 2, Name = "Rack Router", Cost = 400, Capacity = 60, Level = 0 },
 	{ Tier = 3, Name = "Core Router", Cost = 6000, Capacity = 400, Level = 1 },
 	{ Tier = 4, Name = "Fiber Backbone", Cost = 70000, Capacity = 2500, Level = 2 },
-	{ Tier = 5, Name = "Hyperscale Spine", Cost = 900000, Capacity = 20000, Level = 3 },
-	{ Tier = 6, Name = "Planetary Mesh", Cost = 12000000, Capacity = 150000, Level = 4 },
-	{ Tier = 7, Name = "Stellar Relay", Cost = 150000000, Capacity = 1000000, Level = 5 },
-	{ Tier = 8, Name = "Galactic Trunk", Cost = 2000000000, Capacity = 8000000, Level = 6 },
-	{ Tier = 9, Name = "Wormhole Uplink", Cost = 25000000000, Capacity = 60000000, Level = 7 },
-	{ Tier = 10, Name = "Spacetime Conduit", Cost = 300000000000, Capacity = 500000000, Level = 8 },
-	{ Tier = 11, Name = "The Source", Cost = 4000000000000, Capacity = 1000000000000, Level = 9 },
+	{ Tier = 5, Name = "Hyperscale Spine", Cost = 600000, Capacity = 20000, Level = 3 },
+	{ Tier = 6, Name = "Planetary Mesh", Cost = 7000000, Capacity = 150000, Level = 4 },
+	{ Tier = 7, Name = "Stellar Relay", Cost = 80000000, Capacity = 1000000, Level = 5 },
+	{ Tier = 8, Name = "Galactic Trunk", Cost = 1000000000, Capacity = 8000000, Level = 6 },
+	{ Tier = 9, Name = "Wormhole Uplink", Cost = 12000000000, Capacity = 60000000, Level = 7 },
+	{ Tier = 10, Name = "Spacetime Conduit", Cost = 140000000000, Capacity = 500000000, Level = 8 },
+	{ Tier = 11, Name = "The Source", Cost = 1800000000000, Capacity = 1000000000000, Level = 9 },
 } :: { CoreTier }
 
 -- ── The Matrix ───────────────────────────────────────────────────────────
@@ -357,6 +357,36 @@ Config.Packs = {
 	{ Tier = 2, Name = "Backpack", Cost = 150, Slots = 2 },
 	{ Tier = 3, Name = "Pack Frame", Cost = 2500, Slots = 4 },
 	{ Tier = 4, Name = "Exo-Frame", Cost = 40000, Slots = 8 },
+}
+
+-- How many crates the delivery pallet holds (stacked in layers of 12)
+Config.Pallets = {
+	{ Tier = 1, Name = "Wooden Pallet", Cost = 0, Slots = 12, Level = 0 },
+	{ Tier = 2, Name = "Double Stack", Cost = 3000, Slots = 24, Level = 1 },
+	{ Tier = 3, Name = "Loading Bay", Cost = 120000, Slots = 36, Level = 3 },
+	{ Tier = 4, Name = "Freight Dock", Cost = 8000000, Slots = 48, Level = 5 },
+}
+
+-- How many turrets the gnome-defense paperwork lets you put down
+Config.TurretPermits = {
+	{ Tier = 1, Name = "Basic Permit", Cost = 0, Max = 30, Level = 0 },
+	{ Tier = 2, Name = "Defense Permit", Cost = 15000, Max = 40, Level = 2 },
+	{ Tier = 3, Name = "Militia Charter", Cost = 1500000, Max = 50, Level = 4 },
+	{ Tier = 4, Name = "Fortress License", Cost = 150000000, Max = 65, Level = 6 },
+	{ Tier = 5, Name = "Warzone Writ", Cost = 20000000000, Max = 80, Level = 8 },
+}
+
+-- Calling the next raid in early pays part of the income you would have
+-- waited out
+Config.SkipRaid = {
+	Share = 0.5, -- of income × seconds skipped
+	MinSeconds = 5, -- nothing to skip once the countdown is this low
+}
+
+-- The trash can beside the pallet: drop a carried part in for this much back
+Config.Trash = {
+	Spot = Vector3.new(-6.5, 0, 5), -- plot-local, floor-standing
+	Refund = 0.5,
 }
 
 export type BayState = { Id: string, Seated: boolean }
@@ -614,19 +644,19 @@ Config.GnomeKinds = {
 		Summons = "Mole", Line = "YOUR RACKS LOOK HEAVY. LET ME HELP.",
 	},
 	{
-		Id = "Krumpus", Name = "Generalissimo Krumpus Ironbeard", Boss = true, Base = "Tank", Health = 90000, Speed = 6, Bounty = 400000, Cost = 0, UnlockCompute = 10000, Weight = 0, Scale = 1.9, Steals = 0,
+		Id = "Krumpus", Name = "Generalissimo Krumpus Ironbeard", Boss = true, Base = "Tank", Health = 45000, Speed = 6, Bounty = 400000, Cost = 0, UnlockCompute = 10000, Weight = 0, Scale = 1.9, Steals = 0,
 		ShotDamage = 220, ShotInterval = 1.6, ShotRange = 120, Splash = 11, Summons = "Commando", Line = "FORWARD! EVERY CARD IN THIS BUILDING IS REQUISITIONED.",
 	},
 	{
-		Id = "Skullwrench", Name = "Dr. Vexnik Skullwrench, Tyrant of Iron", Boss = true, Base = "Brute", Brain = "Soldier", Health = 900000, Speed = 9, Bounty = 12000000, Cost = 0, UnlockCompute = 300000, Weight = 0, Scale = 4.6, Steals = 0,
-		ShotDamage = 350, ShotInterval = 0.3, ShotRange = 110, Summons = "Suit", Line = "I BUILT THIS TO KILL YOU SPECIFICALLY.",
+		Id = "Skullwrench", Name = "Dr. Vexnik Skullwrench, Tyrant of Iron", Boss = true, Base = "Brute", Brain = "Soldier", Health = 200000, Speed = 9, Bounty = 12000000, Cost = 0, UnlockCompute = 300000, Weight = 0, Scale = 4.6, Steals = 0,
+		ShotDamage = 350, ShotInterval = 0.5, ShotRange = 110, Summons = "Suit", Line = "I BUILT THIS TO KILL YOU SPECIFICALLY.",
 	},
 	{
-		Id = "Malgrim", Name = "Malgrim, Devourer of Uptime", Boss = true, Base = "Brute", Health = 14000000, Speed = 12, Bounty = 600000000, Cost = 0, UnlockCompute = 10000000, Weight = 0, Scale = 4.8, Steals = 8,
+		Id = "Malgrim", Name = "Malgrim, Devourer of Uptime", Boss = true, Base = "Brute", Health = 2500000, Speed = 12, Bounty = 600000000, Cost = 0, UnlockCompute = 10000000, Weight = 0, Scale = 4.8, Steals = 8,
 		Summons = "Grasper", Line = "NINETY-NINE POINT NINE PERCENT. I AM THE REST.",
 	},
 	{
-		Id = "Zargothrax", Name = "Zargothrax the Unpatched, Gnome King Below", Boss = true, Base = "Brute", Burrow = true, Health = 220000000, Speed = 11, Bounty = 30000000000, Cost = 0, UnlockCompute = 600000000, Weight = 0, Scale = 6, Steals = 10,
+		Id = "Zargothrax", Name = "Zargothrax the Unpatched, Gnome King Below", Boss = true, Base = "Brute", Burrow = true, Health = 35000000, Speed = 11, Bounty = 30000000000, Cost = 0, UnlockCompute = 600000000, Weight = 0, Scale = 6, Steals = 10,
 		Summons = "Archdemon", Line = "THE FLOOR WAS NEVER YOURS.",
 	},
 } :: { GnomeKind }
@@ -704,8 +734,9 @@ Config.Waves = {
 -- The weather is rolled for the whole server: while a special wave is up,
 -- every floor's raids are that wave.
 Config.WaveRules = {
-	Every = 150, -- seconds between rolls
-	Chance = 0.35, -- that a roll brings a special wave
+	Every = 120, -- seconds between rolls
+	Chance = 0.55, -- that a roll brings a special wave
+	MaxDry = 2, -- after this many clear rolls in a row, the next one always brings a wave
 	FirstRaid = 3, -- a floor's first raids are always ordinary
 }
 
@@ -837,27 +868,27 @@ Config.TurretTypes = {
 		Hint = "Sentry gun rebuilt around a plasma cell.",
 	},
 	{
-		Id = "Rail", Watts = 8000, Name = "Rail Turret", Base = "AntiTank", Key = "", Cost = 5000000, Health = 6000,
+		Id = "Rail", Watts = 6000, Name = "Rail Turret", Base = "AntiTank", Key = "", Cost = 5000000, Health = 6000,
 		Damage = 40000, FireRate = 0.3, Range = 150, Footprint = 6, Color = Color3.fromRGB(120, 160, 255), Body = Color3.fromRGB(50, 60, 95), Splash = 4, PrefersArmor = true,
 		Hint = "One slug, one very large hole. Biggest target first.",
 	},
 	{
-		Id = "Solar", Watts = 30000, Name = "Solar Flamer", Base = "Flamer", Key = "", Cost = 60000000, Health = 12000,
+		Id = "Solar", Watts = 15000, Name = "Solar Flamer", Base = "Flamer", Key = "", Cost = 60000000, Health = 12000,
 		Damage = 2500, FireRate = 10, Range = 34, Footprint = 4, Color = Color3.fromRGB(255, 230, 120), Body = Color3.fromRGB(120, 90, 40), Cone = 40,
 		Hint = "A cone of sunlight. Nothing small survives it.",
 	},
 	{
-		Id = "Storm", Watts = 150000, Name = "Storm Coil", Base = "Tesla", Key = "", Cost = 800000000, Health = 25000,
+		Id = "Storm", Watts = 40000, Name = "Storm Coil", Base = "Tesla", Key = "", Cost = 800000000, Health = 25000,
 		Damage = 120000, FireRate = 1.5, Range = 60, Footprint = 4, Color = Color3.fromRGB(190, 120, 255), Body = Color3.fromRGB(70, 50, 110), Chain = 6, ChainRange = 20,
 		Hint = "Chained lightning with a weather system behind it.",
 	},
 	{
-		Id = "Mortar", Watts = 600000, Name = "Singularity Mortar", Base = "AntiTank", Key = "", Cost = 12000000000, Health = 60000,
+		Id = "Mortar", Watts = 100000, Name = "Singularity Mortar", Base = "AntiTank", Key = "", Cost = 12000000000, Health = 60000,
 		Damage = 4000000, FireRate = 0.3, Range = 160, Footprint = 6, Color = Color3.fromRGB(170, 90, 255), Body = Color3.fromRGB(30, 20, 45), Splash = 14, PrefersArmor = true,
 		Hint = "Lobs a small black hole. Everything nearby goes with it.",
 	},
 	{
-		Id = "Chrono", Watts = 3000000, Name = "Chrono Sentry", Base = "Sentry", Key = "", Cost = 200000000000, Health = 150000,
+		Id = "Chrono", Watts = 250000, Name = "Chrono Sentry", Base = "Sentry", Key = "", Cost = 200000000000, Health = 150000,
 		Damage = 500000, FireRate = 8, Range = 90, Footprint = 4, Color = Color3.fromRGB(255, 255, 255), Body = Color3.fromRGB(200, 205, 215),
 		Hint = "Fires before it aims. The gnomes were already hit.",
 	},
@@ -869,22 +900,22 @@ Config.TurretTypes = {
 	},
 	{
 		Id = "LongTom", Name = "Long Tom Counter-Battery", Base = "AntiTank", Key = "", Cost = 1500000, Health = 5000, Level = 5,
-		Damage = 14000, FireRate = 0.25, Range = 280, Footprint = 6, Watts = 6000, Color = Color3.fromRGB(255, 170, 60), Body = Color3.fromRGB(80, 78, 60), Splash = 8, PrefersArmor = true,
+		Damage = 14000, FireRate = 0.25, Range = 280, Footprint = 6, Watts = 5000, Color = Color3.fromRGB(255, 170, 60), Body = Color3.fromRGB(80, 78, 60), Splash = 8, PrefersArmor = true,
 		Hint = "Out-ranges howitzers. Shells whatever is biggest, wherever it is.",
 	},
 	{
 		Id = "Quake", Name = "Tectonic Hammer", Base = "Thumper", Key = "", Cost = 40000000, Health = 20000, Level = 6,
-		Damage = 9000, FireRate = 0.6, Range = 40, Footprint = 4, Watts = 40000, Color = Color3.fromRGB(255, 110, 40), Body = Color3.fromRGB(90, 40, 30), NoBurrow = true,
+		Damage = 9000, FireRate = 0.6, Range = 40, Footprint = 4, Watts = 15000, Color = Color3.fromRGB(255, 110, 40), Body = Color3.fromRGB(90, 40, 30), NoBurrow = true,
 		Hint = "A thumper that registers on instruments elsewhere. Seals a very wide ring.",
 	},
 	{
 		Id = "Orbital", Name = "Orbital Uplink", Key = "", Cost = 300000000, Health = 15000, Level = 7,
-		Damage = 2500000, FireRate = 0.14, Range = 400, Footprint = 6, Watts = 400000, Color = Color3.fromRGB(120, 220, 255), Splash = 10, PrefersArmor = true,
+		Damage = 2500000, FireRate = 0.14, Range = 400, Footprint = 6, Watts = 60000, Color = Color3.fromRGB(120, 220, 255), Splash = 10, PrefersArmor = true,
 		Hint = "Points at the worst thing on the floor. Something overhead does the rest.",
 	},
 	{
 		Id = "Judgement", Name = "Judgement Array", Base = "Orbital", Key = "", Cost = 90000000000, Health = 120000, Level = 9,
-		Damage = 120000000, FireRate = 0.2, Range = 500, Footprint = 6, Watts = 5000000, Color = Color3.fromRGB(255, 255, 255), Body = Color3.fromRGB(215, 215, 225), Splash = 14, PrefersArmor = true,
+		Damage = 120000000, FireRate = 0.2, Range = 500, Footprint = 6, Watts = 400000, Color = Color3.fromRGB(255, 255, 255), Body = Color3.fromRGB(215, 215, 225), Splash = 14, PrefersArmor = true,
 		Hint = "For bosses. There is no smaller setting.",
 	},
 } :: { TurretType }
@@ -1030,7 +1061,10 @@ function Config.TurretBlocked(x: number, z: number, footprint: number, padCount:
 			return "Blocks a hamster wheel spot"
 		end
 	end
-	if overlaps(x, z, half, half, Config.MatrixSpot.X, Config.MatrixSpot.Z, 3, 3) then
+	if
+		overlaps(x, z, half, half, Config.MatrixSpot.X, Config.MatrixSpot.Z, 3, 3)
+		or overlaps(x, z, half, half, Config.Trash.Spot.X, Config.Trash.Spot.Z, 1.8, 1.8)
+	then
 		return "Spot is taken"
 	end
 	-- Delivery pallet, breaker cabinet and the desk

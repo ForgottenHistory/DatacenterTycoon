@@ -16,6 +16,8 @@ export type PlayerData = {
 	Turrets: { Config.TurretRecord },
 	Stock: { string }, -- part ids waiting on the delivery pallet (carried parts are saved here too)
 	PackTier: number,
+	PalletTier: number, -- how many crates the pallet holds (Config.Pallets)
+	PermitTier: number, -- how many turrets you may place (Config.TurretPermits)
 	CoreTier: number, -- network core level (Config.CoreTiers)
 	Wheels: { [string]: Config.Wheel }, -- hamster wheels, keyed "W1".."W12"
 	GridWatts: number, -- what the breaker supplies before any wheels
@@ -47,6 +49,8 @@ local function defaultData(): PlayerData
 		Turrets = {},
 		Stock = {},
 		PackTier = 1,
+		PalletTier = 1,
+		PermitTier = 1,
 		CoreTier = 1,
 		Wheels = {},
 		GridWatts = Config.Power.BaseSupply,
@@ -121,6 +125,8 @@ local function reconcile(raw: any): PlayerData
 		Turrets = {},
 		Stock = {},
 		PackTier = math.clamp(math.floor(tonumber(raw.PackTier) or 1), 1, #Config.Packs),
+		PalletTier = math.clamp(math.floor(tonumber(raw.PalletTier) or 1), 1, #Config.Pallets),
+		PermitTier = math.clamp(math.floor(tonumber(raw.PermitTier) or 1), 1, #Config.TurretPermits),
 		CoreTier = 1,
 		Wheels = {},
 		GridWatts = Config.Power.BaseSupply,
@@ -129,7 +135,7 @@ local function reconcile(raw: any): PlayerData
 	}
 	if type(raw.Stock) == "table" then
 		for _, id in raw.Stock do
-			if Config.GetPart(id) and #data.Stock < Config.Build.StockMax + 8 then
+			if Config.GetPart(id) and #data.Stock < Config.Pallets[data.PalletTier].Slots + 8 then
 				table.insert(data.Stock, id)
 			end
 		end
@@ -138,7 +144,7 @@ local function reconcile(raw: any): PlayerData
 	local legacyTurretWatts = 0
 	if type(raw.Turrets) == "table" then
 		for _, t in raw.Turrets do
-			if type(t) == "table" and Config.GetTurret(t.Type) and #data.Turrets < Config.Defense.MaxTurrets then
+			if type(t) == "table" and Config.GetTurret(t.Type) and #data.Turrets < Config.TurretPermits[data.PermitTier].Max then
 				local x, z = tonumber(t.X), tonumber(t.Z)
 				if x and z and x == x and z == z then
 					table.insert(data.Turrets, {

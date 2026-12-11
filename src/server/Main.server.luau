@@ -160,6 +160,8 @@ local function refresh(floor: Floor)
 	setAttr(floor, "RackCount", countRacks(data))
 	setAttr(floor, "PadCount", Config.PadCount(data.Racks))
 	setAttr(floor, "TurretCount", TurretService.Count(floor.Defense))
+	setAttr(floor, "TurretMax", Config.TurretPermits[data.PermitTier].Max)
+	setAttr(floor, "PermitTier", data.PermitTier)
 	setAttr(floor, "WeaponTier", data.WeaponTier)
 	setAttr(floor, "ArmorTier", data.ArmorTier)
 	setAttr(floor, "Crew", #floor.Members)
@@ -483,6 +485,48 @@ function actions.BuyPack(session)
 	return BuildService.BuyPack(session.Hands)
 end
 
+function actions.BuyPallet(session)
+	if not BuildService.AtDesk(session.Hands) then
+		return false, "Upgrades are bought at the computer"
+	end
+	return BuildService.BuyPallet(session.Hands)
+end
+
+function actions.BuyPermit(session)
+	if not BuildService.AtDesk(session.Hands) then
+		return false, "Upgrades are bought at the computer"
+	end
+	local permit = Config.TurretPermits[session.Data.PermitTier + 1]
+	if not permit then
+		return false, "Already maxed out!"
+	end
+	if permit.Level > session.Data.MatrixLevel then
+		return false, `Locked. The Matrix wants more from you first (level {permit.Level})`
+	end
+	local ok, err = spend(session, permit.Cost)
+	if not ok then
+		return false, err
+	end
+	session.Data.PermitTier = permit.Tier
+	return true, `{permit.Name} approved: up to {permit.Max} turrets`
+end
+
+function actions.Trash(session)
+	return BuildService.Trash(session.Hands)
+end
+
+-- Bring the next raid in now, for part of the income the wait would have paid
+function actions.SkipRaid(session)
+	local remaining = GnomeService.CallEarly(session.Raid)
+	if not remaining then
+		return false, "Nothing to skip right now"
+	end
+	local bonus = math.floor(session.Floor.Income * remaining * Config.SkipRaid.Share)
+	session.Data.Cash += bonus
+	notify(session.Floor, `{session.Player.DisplayName} called the gnomes in early: +{Format.Money(bonus)}`, "good")
+	return true, nil
+end
+
 function actions.BuyCore(session)
 	if not BuildService.AtDesk(session.Hands) then
 		return false, "Upgrades are bought at the computer"
@@ -554,8 +598,9 @@ function actions.PlaceTurret(session, typeId, at)
 	if not tt or typeof(at) ~= "Vector3" then
 		return false, "Bad request"
 	end
-	if TurretService.Count(session.Defense) >= Config.Defense.MaxTurrets then
-		return false, `Turret limit reached ({Config.Defense.MaxTurrets})`
+	local maxTurrets = Config.TurretPermits[session.Data.PermitTier].Max
+	if TurretService.Count(session.Defense) >= maxTurrets then
+		return false, `Turret limit reached ({maxTurrets}). A bigger permit at the computer allows more.`
 	end
 	-- Snap to the build grid (client sends plot-local coordinates)
 	local grid = Config.Defense.Grid
@@ -1083,9 +1128,22 @@ end
 workspace:SetAttribute("WorldWave", "")
 task.spawn(function()
 	local rng = Random.new()
+	local dry = 0 -- clear rolls in a row
+	local last: Config.Wave? = nil
 	while true do
 		task.wait(Config.WaveRules.Every)
-		setWeather(if rng:NextNumber() < Config.WaveRules.Chance then Config.Waves[rng:NextInteger(1, #Config.Waves)] else nil)
+		local wave: Config.Wave? = nil
+		if dry >= Config.WaveRules.MaxDry or rng:NextNumber() < Config.WaveRules.Chance then
+			-- a different one from the last, so they don't feel samey
+			repeat
+				wave = Config.Waves[rng:NextInteger(1, #Config.Waves)]
+			until wave ~= last or #Config.Waves < 2
+			last = wave
+			dry = 0
+		else
+			dry += 1
+		end
+		setWeather(wave)
 	end
 end)
 

@@ -659,6 +659,15 @@ local function resolve(inst: Instance): Act
 			return info(`Hands full ({slots}/{slots}). Install what you're carrying, or upgrade your pack.`)
 		end
 		return { Key = "PickUp|" .. slot, Text = `Click to pick up the {name}`, Mode = "click", Action = "PickUp", A = slot, B = "" }
+	elseif kind == "Trash" then
+		local list = carried()
+		if #list > 0 then
+			local active = math.clamp((player:GetAttribute("CarryActive") :: number?) or 1, 1, #list)
+			local part = Config.GetPart(list[active])
+			local name = if part then part.Name else "part"
+			return { Key = "Trash", Text = `Click to throw the {name} away  ({math.floor(Config.Trash.Refund * 100)}% back)`, Mode = "click", Action = "Trash", A = "", B = "" }
+		end
+		return info(`Trash can. Carry a part you don't want here to bin it for {math.floor(Config.Trash.Refund * 100)}% of its price.`)
 	elseif kind == "Depot" then
 		if #carried() > 0 then
 			return { Key = "Drop", Text = "Click to put what you're carrying back on the pallet", Mode = "click", Action = "Drop", A = "", B = "" }
@@ -1097,7 +1106,7 @@ local function updateGhost(ray: Ray)
 	if not reason and turretOverlap(lx, lz, tt.Footprint) then
 		reason = "Too close to another turret"
 	end
-	if not reason and ((player:GetAttribute("TurretCount") :: number?) or 0) >= Config.Defense.MaxTurrets then
+	if not reason and ((player:GetAttribute("TurretCount") :: number?) or 0) >= ((player:GetAttribute("TurretMax") :: number?) or Config.TurretPermits[1].Max) then
 		reason = "Turret limit reached"
 	end
 	local world = origin + Vector3.new(lx, 1, lz)
@@ -1313,6 +1322,33 @@ local raidLabel = make("TextLabel", {
 	Parent = raidPanel,
 })
 
+-- Calls the next raid in early for a cut of the income the wait would have paid
+local skipButton = make("TextButton", {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -8, 0, 36),
+	Size = UDim2.fromOffset(104, 22),
+	BackgroundColor3 = Color3.fromRGB(60, 170, 90),
+	Font = Enum.Font.GothamBlack,
+	TextScaled = true,
+	TextColor3 = Color3.new(1, 1, 1),
+	Text = "",
+	Visible = false,
+	AutoButtonColor = true,
+	Parent = raidPanel,
+}, { corner(6), make("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2) }) })
+local skipBusy = false
+skipButton.Activated:Connect(function()
+	if skipBusy then
+		return
+	end
+	skipBusy = true
+	local ok, success = pcall(function()
+		return actionRemote:InvokeServer("SkipRaid", "", "")
+	end)
+	skipBusy = false
+	Sfx.Play(if ok and success then "Buy" else "Error")
+end)
+
 local alertLabel = make("TextLabel", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.28),
@@ -1387,6 +1423,16 @@ task.spawn(function()
 				raidLabel.TextColor3 = Color3.new(1, 1, 1)
 			end
 		end
+		-- "SKIP +$X": what the server will pay if the countdown is called off now
+		local skipped = if state == "Calm" and compute > 0
+			then ((player:GetAttribute("RaidAt") :: number?) or 0) - Workspace:GetServerTimeNow() - Config.Raid.WarningTime
+			else 0
+		local income = (player:GetAttribute("Income") :: number?) or 0
+		skipButton.Visible = skipped >= Config.SkipRaid.MinSeconds
+		if skipButton.Visible then
+			skipButton.Text = `SKIP +{Format.Money(math.floor(income * skipped * Config.SkipRaid.Share))}`
+		end
+		raidLabel.Size = if skipButton.Visible then UDim2.new(1, -124, 0, 22) else UDim2.new(1, -20, 0, 22)
 		-- Grab the gun when a raid kicks off, unless you're mid-build
 		if state == "Active" and lastRaidState ~= "Active" and currentTool == nil and not pointerDown then
 			selectTool(tools[1])

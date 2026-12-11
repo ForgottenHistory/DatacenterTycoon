@@ -19,7 +19,8 @@ A rack only earns when its PSU can cover its GPUs' watts. Gnomes yank GPUs off t
 tanks blow uplinks out, so raids leave repair work behind. The rules live in `src/shared/Config.luau`
 (`Parts`, `Bays`, `Ports`, `Build`) and the server logic in `src/server/BuildService.luau`.
 
-The desk computer also runs **Upgrades** (gun, armor, carrying capacity, network core) and the
+The desk computer also runs **Upgrades** (gun, armor, carrying capacity, pallet size, turret permit,
+network core) and the
 **Turret Depot**: turrets ship as crates too, and are set down by carrying one out and clicking the floor.
 A turret does nothing until it has power: click its junction box to pull a cable, then click the
 breaker cabinet. Each turret draws watts (`Config.TurretTypes[].Watts`) from the same grid as the racks,
@@ -29,6 +30,10 @@ mechanics through a `Base` field.
 Every working GPU puts traffic on the **network core**. Past the core's capacity GPU income is
 throttled, so the core has to be upgraded as compute grows (`Config.CoreTiers`).
 
+A **trash can** stands beside the pallet: carry a part you don't want to it and click to bin it for
+half its price (`Config.Trash`). The raid panel's **SKIP** button calls the next raid in early and
+pays half the income the skipped wait would have earned (`Config.SkipRaid`).
+
 **Power** works the same hands-on way. The breaker cabinet supplies 300 W for free; past that, GPUs
 slow down until you add hamster power (Hamster Mart on the computer):
 
@@ -36,8 +41,9 @@ slow down until you add hamster power (Hamster Mart on the computer):
 2. Hold click to assemble the wheel, then click it with the hamster in hand.
 3. Click the breaker, then the wheel's generator socket, to run the cable.
 
-Six hamster tiers (Dwarf 250 W up to Quantum 400 kW) can be swapped into any wheel; the old hamster
-comes back out into your hands. Numbers are in `Config.Hamsters` and `Config.Power`.
+Ten hamster tiers (Dwarf 250 W up to Hamster Prime 3 MW) can be swapped into any of up to 20 wheels;
+the old hamster comes back out into your hands. Each tier powers about a dozen GPUs of its own tier, so
+power stays a real limit late in the game. Numbers are in `Config.Hamsters` and `Config.Power`.
 
 **Progression** runs through the Matrix, the entity that owns the warehouse. Its black obelisk stands
 by the network core: hold click on it to feed it money, or pay in from MATRIX.EXE on the computer.
@@ -53,8 +59,8 @@ field says which level it needs.
 - Code lives in `src/` (`shared` → ReplicatedStorage, `server` → ServerScriptService,
   `client` → StarterPlayerScripts).
 
-**Special waves.** The weather is rolled for the whole server every 150 seconds, with a 35% chance
-of a special wave. While one is up, every layer's raids are that wave (a layer's first two raids are
+**Special waves.** The weather is rolled for the whole server every 120 seconds, with a 55% chance
+of a special wave, and never more than two clear rolls in a row (`Config.WaveRules`). While one is up, every layer's raids are that wave (a layer's first two raids are
 always ordinary): the void changes colour, something falls from the sky, a title card names it, and a tag under the threat
 panel lists its modifiers. Rules are in `Config.Waves`, looks in `src/client/WaveFx.client.luau`.
 
