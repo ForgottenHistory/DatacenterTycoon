@@ -718,6 +718,24 @@ Config.Elevator = {
 	AskSeconds = 30, -- how long a request to join waits for the host
 }
 
+-- Raids grow with the crew on a layer: every player past the first adds this much
+Config.Coop = {
+	Budget = 0.5, -- more gnomes (x1.5 for two, x2.5 for four)
+	Health = 0.2, -- tougher gnomes (x1.2 for two, x1.6 for four)
+	Bounty = 0.2, -- each gnome pays as much more as it is tougher
+}
+
+export type CoopScale = { Crew: number, Budget: number, Health: number, Bounty: number }
+function Config.CoopScale(crew: number): CoopScale
+	local extra = math.max(crew - 1, 0)
+	return {
+		Crew = math.max(crew, 1),
+		Budget = 1 + extra * Config.Coop.Budget,
+		Health = 1 + extra * Config.Coop.Health,
+		Bounty = 1 + extra * Config.Coop.Bounty,
+	}
+end
+
 function Config.GetWave(id: any): Wave?
 	for _, wave in Config.Waves do
 		if wave.Id == id then

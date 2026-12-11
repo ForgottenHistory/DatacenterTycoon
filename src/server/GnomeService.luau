@@ -1600,6 +1600,7 @@ local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compu
 	local c = center(raid)
 	local model, root, humanoid = buildGnome(kind, at, c - at)
 	local mult = Config.GnomeMultiplier(compute)
+	local coop = Config.CoopScale(#raid.Hooks.Targets())
 	local fill, label = healthBar(root, kind)
 	local isTank = Config.GnomeBase(kind) == "Tank"
 	local radius = if isTank then 6 * kind.Scale else 1.3 * kind.Scale
@@ -1608,9 +1609,9 @@ local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compu
 		Model = model,
 		Root = root,
 		Humanoid = humanoid,
-		Health = kind.Health * mult,
-		MaxHealth = kind.Health * mult,
-		Bounty = math.floor(kind.Bounty * mult),
+		Health = kind.Health * mult * coop.Health,
+		MaxHealth = kind.Health * mult * coop.Health,
+		Bounty = math.floor(kind.Bounty * mult * coop.Bounty),
 		Alive = true,
 		Fleeing = false,
 		FleeGoal = nil,
@@ -1814,7 +1815,8 @@ local function launch(raid: Raid, compute: number)
 	end
 	raid.Wave = wave
 	raid.Hooks.Set("Wave", if wave then wave.Id else "")
-	local list = compose(raid, compute, if wave then wave.Budget or 1 else 1)
+	local coop = Config.CoopScale(#raid.Hooks.Targets())
+	local list = compose(raid, compute, (if wave then wave.Budget or 1 else 1) * coop.Budget)
 	local c = center(raid)
 	local boss: Config.GnomeKind? = nil
 	if raid.RaidNumber % Config.Boss.Every == 0 then
@@ -1842,7 +1844,8 @@ local function launch(raid: Raid, compute: number)
 			table.insert(parts, `{n} {if n > 1 then plural else kind.Name}`)
 		end
 	end
-	raid.Hooks.Notify((if boss then "BOSS RAID! " else "RAID! ") .. table.concat(parts, ", "), "alert")
+	local crewNote = if coop.Crew > 1 then ` (sized for a crew of {coop.Crew})` else ""
+	raid.Hooks.Notify((if boss then "BOSS RAID! " else "RAID! ") .. table.concat(parts, ", ") .. crewNote, "alert")
 	if boss then
 		table.insert(list, math.min(4, #list + 1), boss) -- it lets a few of the others go first
 	end

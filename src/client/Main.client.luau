@@ -1289,6 +1289,18 @@ local threatLabel = make("TextLabel", {
 	Text = "",
 	Parent = raidPanel,
 })
+local crewLabel = make("TextLabel", {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -8, 0, 8),
+	Size = UDim2.fromOffset(78, 20),
+	BackgroundColor3 = Color3.fromRGB(70, 140, 255),
+	Font = Enum.Font.GothamBlack,
+	TextScaled = true,
+	TextColor3 = Color3.new(1, 1, 1),
+	Text = "",
+	Visible = false,
+	Parent = raidPanel,
+}, { corner(6), make("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }) })
 local raidLabel = make("TextLabel", {
 	Size = UDim2.new(1, -20, 0, 22),
 	Position = UDim2.fromOffset(10, 36),
@@ -1350,7 +1362,12 @@ task.spawn(function()
 		local state = (player:GetAttribute("RaidState") :: string?) or "Calm"
 		local threat = (player:GetAttribute("Threat") :: number?) or 0
 		local compute = (player:GetAttribute("Compute") :: number?) or 0
+		local crew = (player:GetAttribute("Crew") :: number?) or 1
 		threatLabel.Text = `GNOME THREAT LV {threat}`
+		-- raids are sized for everyone on the layer; say so
+		crewLabel.Visible = crew > 1
+		crewLabel.Text = `CREW x{crew}`
+		threatLabel.Size = if crew > 1 then UDim2.new(1, -96, 0, 24) else UDim2.new(1, -20, 0, 24)
 		if state == "Active" then
 			local left = (player:GetAttribute("GnomesLeft") :: number?) or 0
 			raidLabel.Text = `RAID! {left} gnome{if left == 1 then "" else "s"} left`

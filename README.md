@@ -75,6 +75,8 @@ they accept within 30 seconds. Partners share the host's cash, upgrades, gun, ar
 build work for as long as they stay (up to 4 on a layer), and the host can send them home from the
 panel. Progress on a layer belongs to its host; a partner's own layer sleeps (no income, raid clock
 paused) until they ride back. The elevator music plays inside the cabin and during the ride only.
+Raids are sized for the crew on the layer when they launch: each player past the first adds +50% raid
+budget, +20% gnome health and +20% bounty (`Config.Coop`), and the threat panel shows a CREW badge.
 
 **Saving.** Progress saves every minute and on leaving. The desk computer's **System** program has
 Save now and Reset progress (asks twice, wipes the layer back to a starter rack).
