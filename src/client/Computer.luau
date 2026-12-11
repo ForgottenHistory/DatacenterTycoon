@@ -413,10 +413,65 @@ function Computer.Init(deps: Deps)
 
 	-- Parts Shop and Turrets: both order crates to the pallet
 	local POWER_KINDS = { Wheel = true, Hamster = true }
-	local function orderWindow(id: string, title: string, group: string, footer: string)
+	type Category = { Name: string, Kinds: { [string]: boolean }? } -- no Kinds: everything
+	local function orderWindow(id: string, title: string, group: string, footer: string, categories: { Category }?)
 		local wantTurrets = group == "Turret"
 		local w = window(id, title, footer)
 		local rows: { { Part: any, Row: Row, Detail: string } } = {}
+
+		-- Optional tab strip over the list, to show one kind of part at a time
+		local applyFilter: () -> () = function() end
+		local cats = categories
+		if cats then
+			local TAB_H = 24
+			local well = w.Body.Parent :: Frame
+			well.Position = UDim2.fromOffset(8, 34 + TAB_H + 6)
+			well.Size = UDim2.new(1, -16, 1, -68 - TAB_H - 6)
+			local strip = make("Frame", {
+				Position = UDim2.fromOffset(8, 34),
+				Size = UDim2.new(1, -16, 0, TAB_H),
+				BackgroundTransparency = 1,
+				ZIndex = 56,
+				Parent = w.Frame,
+			}, { make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }) })
+			local selected = 1
+			local tabs: { TextButton } = {}
+			applyFilter = function()
+				local kinds = cats[selected].Kinds
+				local shown = 0
+				for _, item in rows do
+					local visible = kinds == nil or kinds[item.Part.Kind] == true
+					item.Row.Frame.Visible = visible
+					if visible then
+						shown += 1
+						-- keep the zebra stripes even with rows hidden
+						item.Row.Frame.BackgroundColor3 = if shown % 2 == 0 then Color3.fromRGB(240, 240, 240) else LIGHT
+					end
+				end
+				for i, tab in tabs do
+					local on = i == selected
+					tab.BackgroundColor3 = if on then LIGHT else GREY
+					tab.Font = if on then Enum.Font.ArimoBold else Enum.Font.Arimo
+				end
+				w.Body.CanvasPosition = Vector2.zero
+			end
+			for i, category in cats do
+				local tab = button(category.Name, {
+					LayoutOrder = i,
+					Size = UDim2.fromOffset(92, TAB_H),
+					ZIndex = 57,
+					Parent = strip,
+				})
+				tab.Activated:Connect(function()
+					if selected ~= i then
+						selected = i
+						Sfx.Play("Grab")
+						applyFilter()
+					end
+				end)
+				table.insert(tabs, tab)
+			end
+		end
 		local n = 0
 		local parts = table.clone(Config.Parts)
 		if wantTurrets then
@@ -444,6 +499,7 @@ function Computer.Init(deps: Deps)
 				table.insert(rows, { Part = part, Row = r, Detail = detail })
 			end
 		end
+		applyFilter()
 		w.Refresh = function()
 			for _, item in rows do
 				local cost = if item.Part.Kind == "Rack" then attr("RackCost", 0) elseif item.Part.Kind == "Wheel" then attr("WheelCost", 0) else item.Part.Cost
@@ -473,7 +529,13 @@ function Computer.Init(deps: Deps)
 			end
 		end
 	end
-	orderWindow("Shop", "Parts Shop", "Parts", "Orders land on the delivery pallet.")
+	orderWindow("Shop", "Parts Shop", "Parts", "Orders land on the delivery pallet.", {
+		{ Name = "All" },
+		{ Name = "GPUs", Kinds = { Gpu = true } },
+		{ Name = "PSUs", Kinds = { Psu = true } },
+		{ Name = "Switches", Kinds = { Switch = true } },
+		{ Name = "Racks", Kinds = { Rack = true } },
+	})
 	orderWindow("Turrets", "Turret Depot", "Turret", "Carry the crate out, click the floor to set it down, then cable it to the breaker.")
 	orderWindow("Hamsters", "Hamster Mart", "Power", "Wheel + hamster + cable = power.")
 
