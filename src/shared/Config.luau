@@ -546,7 +546,9 @@ end
 export type Weapon = {
 	Id: string, -- also its crate's part id
 	Tier: number, -- place in the list
-	Look: number, -- 1-10: which of the original guns it is built and sounds like
+	Look: number, -- 1-10: which of the original guns it is built like (and sounds like, without a Sound)
+	Sound: string?, -- its own firing sound (a name in client/Sfx) and how fast to play it
+	SoundSpeed: number?,
 	Name: string,
 	Cost: number,
 	Damage: number,
@@ -576,14 +578,14 @@ Config.Weapons = {
 	{ Id = "GunChrono", Look = 9, Name = "Chrono Lance", Cost = 12000000000, Damage = 450000, FireRate = 8, Range = 320, Splash = 0, Color = Color3.fromRGB(130, 220, 255), Level = 8, Hint = "Hits before you fire." },
 	{ Id = "GunEraser", Look = 10, Name = "Reality Eraser", Cost = 200000000000, Damage = 6000000, FireRate = 4, Range = 320, Splash = 16, Color = Color3.fromRGB(255, 255, 255), Level = 9, Hint = "What it hits was never there." },
 	-- Side arms with a job
-	{ Id = "GunShotgun", Look = 2, Name = "Shotgun", Cost = 900, Damage = 90, FireRate = 1.6, Range = 50, Splash = 0, Cone = 12, Color = Color3.fromRGB(235, 170, 110), Level = 1, Hint = "Hits every gnome in a short cone." },
-	{ Id = "GunGrenade", Look = 3, Name = "Grenade Launcher", Cost = 8000, Damage = 260, FireRate = 1.3, Range = 180, Splash = 9, Color = Color3.fromRGB(140, 200, 70), Level = 2, Hint = "Lobs a blast into a crowd." },
-	{ Id = "GunMarksman", Look = 3, Name = "Marksman Rifle", Cost = 60000, Damage = 2600, FireRate = 0.8, Range = 420, Splash = 0, Color = Color3.fromRGB(200, 60, 90), Level = 3, Hint = "One big shot from very far away." },
-	{ Id = "GunFlak", Look = 4, Name = "Flak Cannon", Cost = 500000, Damage = 800, FireRate = 2.5, Range = 60, Splash = 0, Cone = 14, Color = Color3.fromRGB(255, 150, 90), Level = 4, Hint = "A wall of shrapnel. Short cone." },
-	{ Id = "GunRocket", Look = 5, Name = "Rocket Pod", Cost = 6000000, Damage = 9000, FireRate = 1.5, Range = 240, Splash = 12, Color = Color3.fromRGB(255, 220, 80), Level = 5, Hint = "Rockets. Big blast." },
-	{ Id = "GunArc", Look = 7, Name = "Arc Thrower", Cost = 70000000, Damage = 9000, FireRate = 8, Range = 65, Splash = 0, Cone = 18, Color = Color3.fromRGB(90, 200, 255), Level = 6, Hint = "A fan of lightning. Fries whatever is close." },
-	{ Id = "GunGauss", Look = 6, Name = "Gauss Lance", Cost = 900000000, Damage = 1200000, FireRate = 0.7, Range = 450, Splash = 0, Color = Color3.fromRGB(90, 255, 160), Level = 7, Hint = "For the one gnome that has to die now." },
-	{ Id = "GunNova", Look = 9, Name = "Nova Scattergun", Cost = 14000000000, Damage = 1000000, FireRate = 2.5, Range = 75, Splash = 0, Cone = 16, Color = Color3.fromRGB(255, 130, 200), Level = 8, Hint = "A cone of small suns." },
+	{ Id = "GunShotgun", Sound = "Cannon", SoundSpeed = 1.5, Look = 2, Name = "Shotgun", Cost = 900, Damage = 90, FireRate = 1.6, Range = 50, Splash = 0, Cone = 12, Color = Color3.fromRGB(235, 170, 110), Level = 1, Hint = "Hits every gnome in a short cone." },
+	{ Id = "GunGrenade", Sound = "Mortar", SoundSpeed = 1.35, Look = 3, Name = "Grenade Launcher", Cost = 8000, Damage = 260, FireRate = 1.3, Range = 180, Splash = 9, Color = Color3.fromRGB(140, 200, 70), Level = 2, Hint = "Lobs a blast into a crowd." },
+	{ Id = "GunMarksman", Sound = "Rail", SoundSpeed = 1.25, Look = 3, Name = "Marksman Rifle", Cost = 60000, Damage = 2600, FireRate = 0.8, Range = 420, Splash = 0, Color = Color3.fromRGB(200, 60, 90), Level = 3, Hint = "One big shot from very far away." },
+	{ Id = "GunFlak", Sound = "Cannon", SoundSpeed = 1.25, Look = 4, Name = "Flak Cannon", Cost = 500000, Damage = 800, FireRate = 2.5, Range = 60, Splash = 0, Cone = 14, Color = Color3.fromRGB(255, 150, 90), Level = 4, Hint = "A wall of shrapnel. Short cone." },
+	{ Id = "GunRocket", Sound = "Mortar", SoundSpeed = 1.05, Look = 5, Name = "Rocket Pod", Cost = 6000000, Damage = 9000, FireRate = 1.5, Range = 240, Splash = 12, Color = Color3.fromRGB(255, 220, 80), Level = 5, Hint = "Rockets. Big blast." },
+	{ Id = "GunArc", Sound = "Tesla", SoundSpeed = 1.1, Look = 7, Name = "Arc Thrower", Cost = 70000000, Damage = 9000, FireRate = 8, Range = 65, Splash = 0, Cone = 18, Color = Color3.fromRGB(90, 200, 255), Level = 6, Hint = "A fan of lightning. Fries whatever is close." },
+	{ Id = "GunGauss", Sound = "Rail", SoundSpeed = 0.8, Look = 6, Name = "Gauss Lance", Cost = 900000000, Damage = 1200000, FireRate = 0.7, Range = 450, Splash = 0, Color = Color3.fromRGB(90, 255, 160), Level = 7, Hint = "For the one gnome that has to die now." },
+	{ Id = "GunNova", Sound = "Singularity", SoundSpeed = 1.4, Look = 9, Name = "Nova Scattergun", Cost = 14000000000, Damage = 1000000, FireRate = 2.5, Range = 75, Splash = 0, Cone = 16, Color = Color3.fromRGB(255, 130, 200), Level = 8, Hint = "A cone of small suns." },
 } :: { Weapon }
 
 local weaponsById: { [string]: Weapon } = {}

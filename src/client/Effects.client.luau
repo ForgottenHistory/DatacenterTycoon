@@ -25,13 +25,13 @@ remote.OnClientEvent:Connect(function(kind: string, ...: any)
 				Sfx.PlayAt("Explosion", to, 1.2)
 			end
 			-- which gun was that? its tracer colour says
-			local tier = 1
+			local name, speed = Sfx.Gun(1), 1
 			for _, weapon in Config.Weapons do
 				if weapon.Color == color then
-					tier = weapon.Look
+					name, speed = weapon.Sound or Sfx.Gun(weapon.Look), weapon.SoundSpeed or 1
 				end
 			end
-			Sfx.PlayAt(Sfx.Gun(tier), from)
+			Sfx.PlayAt(name, from, speed)
 		end
 	elseif kind == "EnemyTracer" then
 		Fx.Tracer(args[1], args[2], ENEMY, 0.1)

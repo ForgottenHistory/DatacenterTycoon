@@ -1025,7 +1025,7 @@ local function shoot(ray: Ray)
 		Fx.Tracer(from, aim, weapon.Color, if weapon.Splash > 0 then 0.35 else 0.12)
 	end
 	-- every gun has its own voice, with a little pitch scatter so bursts don't drone
-	Sfx.Play(Sfx.Gun(weapon.Look), (0.96 + math.random() * 0.08) * (if weapon.Cone then 0.7 else 1))
+	Sfx.Play(weapon.Sound or Sfx.Gun(weapon.Look), (0.96 + math.random() * 0.08) * (weapon.SoundSpeed or 1))
 	if weapon.Splash > 0 and result then
 		Sfx.PlayAt("Explosion", aim, 1.2)
 	end
