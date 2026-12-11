@@ -1037,10 +1037,13 @@ Config.Defense = {
 	UpgradeCost = { 1, 2 }, -- × base cost, for level 2 and level 3
 	SellRefund = 0.5,
 	Grid = 2,
-	-- Stand right next to a turret and you operate it: it fires faster and sees further
-	ManReach = 7,
+	-- Click a working turret to take its controls: it points where you point and
+	-- fires while you hold click, harder and faster than it does by itself
+	ManReach = 8, -- how close you must be to take the controls
+	ManLeash = 12, -- walk further than this and you let go
 	ManRate = 1.4,
 	ManRange = 1.15,
+	ManDamage = 1.25,
 	Margin = 60, -- how far outside the rack grid you can build
 }
 

@@ -540,6 +540,12 @@ local function resolve(inst: Instance): Act
 		local where = "T" .. slot
 		local key = `Port|{where}|Power`
 		if model:GetAttribute("Powered") == true then
+			if kind == "Turret" and tt.Damage > 0 and model:GetAttribute("Disabled") ~= true and cable == "" then
+				if player:GetAttribute("Operating") == slot then
+					return info("")
+				end
+				return { Key = "ManTurret|" .. slot, Text = `Click to take the controls of the {tt.Name}`, Mode = "click", Action = "ManTurret", A = slot, B = "" }
+			end
 			return info(if kind == "TurretPort" then `{tt.Name} is drawing {Format.Watts(tt.Watts)}` else "")
 		elseif cable == "" then
 			return { Key = key, Text = `No power. Click to pull a power cable from the {tt.Name} (then click the breaker cabinet)`, Mode = "click", Action = "Port", A = where, B = "Power" }
@@ -954,7 +960,15 @@ shotParams.FilterType = Enum.RaycastFilterType.Exclude
 local nextShot = 0
 local firing = false
 
+local function operating(): boolean
+	local id = player:GetAttribute("Operating")
+	return id ~= nil and id ~= ""
+end
+
 local function shoot(ray: Ray)
+	if operating() then
+		return -- hands are on a turret's controls
+	end
 	local character = player.Character
 	local tool = character and character:FindFirstChild(GUN_TOOL)
 	local handle = tool and tool:FindFirstChild("Handle")
@@ -1189,6 +1203,9 @@ end)
 
 local busy = false
 local function tryBuildAt(screenPos: Vector3)
+	if operating() then
+		return -- every click is the turret's trigger (see TurretControl)
+	end
 	if handsMode() then
 		local ray = Workspace.CurrentCamera:ScreenPointToRay(screenPos.X, screenPos.Y)
 		if carriedTurret() then

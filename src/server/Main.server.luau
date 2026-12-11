@@ -32,6 +32,9 @@ notifyRemote.Parent = remotes
 local holdRemote = Instance.new("RemoteEvent")
 holdRemote.Name = "Hold"
 holdRemote.Parent = remotes
+local aimRemote = Instance.new("RemoteEvent") -- a player at a turret's controls: where they point, and the trigger
+aimRemote.Name = "TurretAim"
+aimRemote.Parent = remotes
 remotes.Parent = ReplicatedStorage
 
 -- A layer is one datacenter: its save, its plot and everything running on it.
@@ -627,6 +630,15 @@ function actions.PlaceTurret(session, typeId, at)
 	return true, `{tt.Name} set down. Run a power cable to it from the breaker.`
 end
 
+function actions.ManTurret(session, id)
+	return TurretService.Operate(session.Defense, session.Player, id)
+end
+
+function actions.LeaveTurret(session)
+	TurretService.Release(session.Defense, session.Player)
+	return true, nil
+end
+
 function actions.UpgradeTurret(session, id)
 	local t = TurretService.Find(session.Defense, id)
 	if not t then
@@ -1109,6 +1121,14 @@ task.spawn(function()
 		for floor in floors do
 			task.spawn(saveFloor, floor)
 		end
+	end
+end)
+
+aimRemote.OnServerEvent:Connect(function(player: Player, point: any, trigger: any)
+	local seat = seats[player]
+	local floor = seat and seat.Floor
+	if floor and floor.Open then
+		TurretService.Aim(floor.Defense, player, point, trigger)
 	end
 end)
 

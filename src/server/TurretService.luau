@@ -36,7 +36,9 @@ export type Turret = {
 	Light: BasePart,
 	Flaming: boolean,
 	LastAim: Vector3?,
-	Manned: boolean, -- a player is standing at it
+	Operator: Player?, -- the player at its controls
+	AimPoint: Vector3?, -- where they are pointing
+	Trigger: boolean, -- and whether they are holding fire
 }
 
 export type Defense = {
@@ -50,6 +52,7 @@ export type Defense = {
 	Fx: (kind: string, ...any) -> (),
 	Running: boolean,
 	PowerFactor: number, -- 1 with enough power; below that every turret fires slower
+	Operators: { [Player]: Turret }, -- who is at the controls of what
 }
 
 local TurretService = {}
@@ -298,7 +301,7 @@ local function updateStatus(t: Turret)
 	local on = powered(t)
 	t.Bar.Size = UDim2.fromScale(math.clamp(t.Health / t.MaxHealth, 0, 1), 1)
 	t.Bar.BackgroundColor3 = if t.Disabled then Color3.fromRGB(255, 70, 70) else Color3.fromRGB(80, 230, 120)
-	t.Label.Text = if t.Disabled then "OFFLINE" elseif not on then "NO POWER" elseif t.Manned then `Lv {t.Record.Level} MANNED` else `Lv {t.Record.Level}`
+	t.Label.Text = if t.Disabled then "OFFLINE" elseif not on then "NO POWER" elseif t.Operator then `Lv {t.Record.Level} MANNED` else `Lv {t.Record.Level}`
 	t.Label.TextColor3 = if t.Disabled then Color3.fromRGB(255, 90, 90) elseif not on then Color3.fromRGB(255, 170, 40) else Color3.new(1, 1, 1)
 	t.Light.Color = if t.Disabled then Color3.fromRGB(255, 50, 50) elseif not on then Color3.fromRGB(45, 45, 50) else Color3.fromRGB(60, 255, 110)
 	-- The client droops and stops animating a turret that is offline for either reason
@@ -395,7 +398,9 @@ local function spawnTurret(def: Defense, record: Config.TurretRecord): Turret?
 		Light = light,
 		Flaming = false,
 		LastAim = nil,
-		Manned = false,
+		Operator = nil,
+		AimPoint = nil,
+		Trigger = false,
 	}
 	updateStatus(t)
 	model.Parent = def.Folder
@@ -452,18 +457,49 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 		range *= wave.TurretRange or 1
 		rate *= wave.TurretRate or 1
 	end
-	if t.Manned then
+	local target: GnomeService.Gnome? = nil
+	local at: Vector3
+	if t.Operator then
+		-- Hand-aimed: it points where the operator points and only fires on their trigger
 		range *= D.ManRange
 		rate *= D.ManRate
+		damage *= D.ManDamage
+		local point = t.AimPoint
+		if not point then
+			setFlaming(t, false)
+			return
+		end
+		local away = flat(point - t.Position)
+		if away.Magnitude > range then
+			local edge = t.Position + away.Unit * range
+			point = Vector3.new(edge.X, point.Y, edge.Z)
+		end
+		at = point
+		aim(t, at)
+		if not t.Trigger then
+			setFlaming(t, false)
+			return
+		end
+		-- whatever is standing nearest the crosshair takes a single-target shot
+		local bestDist = math.huge
+		for _, g in raid.Gnomes do
+			if g.Alive then
+				local d = (flat(g.Root.Position) - flat(at)).Magnitude
+				local reach = if Config.GnomeBase(g.Kind) == "Tank" then 9 else 4 + 2 * g.Kind.Scale
+				if d <= reach and d < bestDist then
+					target, bestDist = g, d
+				end
+			end
+		end
+	else
+		target = pickTarget(raid, t, range)
+		if not target then
+			setFlaming(t, false)
+			return
+		end
+		at = target.Root.Position
+		aim(t, at)
 	end
-
-	local target = pickTarget(raid, t, range)
-	if not target then
-		setFlaming(t, false)
-		return
-	end
-	local at = target.Root.Position
-	aim(t, at)
 	if now < t.NextShot then
 		return
 	end
@@ -504,7 +540,9 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 		for _, g in burned do
 			GnomeService.Damage(raid, g, damage)
 		end
-	elseif kind == "Tesla" then
+	elseif kind == "Tesla" and not target then
+		table.insert(shots, { t.Model, "Tesla", { t.Position, at } }) -- a bolt into the floor
+	elseif kind == "Tesla" and target then
 		local hit = { target }
 		local points = { t.Position, at }
 		local seen = { [target] = true }
@@ -535,8 +573,55 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 		GnomeService.DamageArea(raid, at, tt.Splash, damage)
 		table.insert(shots, { t.Model, kind, { at } })
 	else
-		GnomeService.Damage(raid, target, damage)
+		if target then
+			GnomeService.Damage(raid, target, damage)
+		end
 		table.insert(shots, { t.Model, kind, { at } })
+	end
+end
+
+-- ── Hand control ─────────────────────────────────────────────────────────
+
+local function release(def: Defense, player: Player)
+	local t = def.Operators[player]
+	def.Operators[player] = nil
+	if player.Parent then
+		player:SetAttribute("Operating", "")
+	end
+	if t and t.Operator == player then
+		t.Operator = nil
+		t.AimPoint = nil
+		t.Trigger = false
+		if def.Turrets[t.Id] == t then
+			setFlaming(t, false)
+			updateStatus(t)
+		end
+	end
+end
+
+local function rootOf(player: Player): BasePart?
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not character or not humanoid or humanoid.Health <= 0 then
+		return nil
+	end
+	return character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- Lets go of the controls for anyone who walked off, died or lost their turret
+local function checkOperators(def: Defense)
+	for player, t in def.Operators do
+		local root = rootOf(player)
+		if
+			not player.Parent
+			or not root
+			or def.Turrets[t.Id] ~= t
+			or t.Disabled
+			or not powered(t)
+			or (flat(root.Position) - flat(t.Position)).Magnitude > D.ManLeash
+		then
+			release(def, player)
+		end
 	end
 end
 
@@ -549,38 +634,12 @@ local function run(def: Defense)
 		end
 		local now = os.clock()
 		local shots = {}
-		-- Each player operates the nearest working gun they are standing at
-		local manned: { [Turret]: boolean } = {}
-		for _, member in raid.Hooks.Targets() do
-			local character = member.Character
-			local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-			if root and humanoid and humanoid.Health > 0 then
-				local best: Turret? = nil
-				local bestDist = D.ManReach
-				for _, t in def.Turrets do
-					if not t.Disabled and powered(t) and t.Type.Damage > 0 then
-						local d = (flat(root.Position) - flat(t.Position)).Magnitude
-						if d <= bestDist then
-							best, bestDist = t, d
-						end
-					end
-				end
-				if best then
-					manned[best] = true
-				end
-			end
-		end
+		checkOperators(def)
 		for _, t in def.Turrets do
-			local isManned = manned[t] == true
-			if t.Manned ~= isManned then
-				t.Manned = isManned
-				updateStatus(t)
-			end
 			if t.Type.Damage <= 0 then
 				continue -- decoys just stand there and take it
 			end
-			if t.Disabled or not powered(t) or raid.Count <= 0 then
+			if t.Disabled or not powered(t) or (raid.Count <= 0 and not t.Operator) then
 				setFlaming(t, false)
 			else
 				fire(def, raid, t, now, shots)
@@ -609,6 +668,7 @@ function TurretService.New(owner: Player, origin: CFrame, parent: Instance, reco
 		Fx = fx,
 		Running = true,
 		PowerFactor = 1,
+		Operators = {},
 	}
 	for _, record in records do
 		spawnTurret(def, record)
@@ -624,6 +684,47 @@ end
 function TurretService.Stop(def: Defense)
 	def.Running = false
 	def.Folder:Destroy()
+end
+
+-- Puts `player` at the controls of turret `id`. Returns (success, message).
+function TurretService.Operate(def: Defense, player: Player, id: any): (boolean, string?)
+	local t = if type(id) == "string" then def.Turrets[id] else nil
+	local root = rootOf(player)
+	if not t or not root then
+		return false, "No turret there"
+	elseif t.Type.Damage <= 0 then
+		return false, "Nothing on this one to aim"
+	elseif t.Disabled then
+		return false, "It's offline until the raid is over"
+	elseif not powered(t) then
+		return false, "It has no power"
+	elseif t.Operator and t.Operator ~= player then
+		return false, `{t.Operator.DisplayName} is on that one`
+	elseif (flat(root.Position) - flat(t.Position)).Magnitude > D.ManReach then
+		return false, "Get closer"
+	end
+	release(def, player)
+	def.Operators[player] = t
+	t.Operator = player
+	t.AimPoint = nil
+	t.Trigger = false
+	player:SetAttribute("Operating", t.Id)
+	updateStatus(t)
+	return true, `You have the {t.Type.Name}. Hold click to fire. E or walk away to let go.`
+end
+
+function TurretService.Release(def: Defense, player: Player)
+	release(def, player)
+end
+
+-- Where the operator is pointing, and whether they are holding fire
+function TurretService.Aim(def: Defense, player: Player, point: any, trigger: any)
+	local t = def.Operators[player]
+	if not t or typeof(point) ~= "Vector3" or point.X ~= point.X or point.Y ~= point.Y or point.Z ~= point.Z then
+		return
+	end
+	t.AimPoint = point
+	t.Trigger = trigger == true
 end
 
 function TurretService.Count(def: Defense): number

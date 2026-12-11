@@ -30,8 +30,10 @@ mechanics through a `Base` field.
 Some turrets don't shoot. **Decoys** (Decoy Rack, Hardlight Bulwark, Aegis Monolith) have a lot of
 health and draw gnome gunfire away from you and the other turrets while powered (`Taunt`). **Cryo**
 turrets (Cryo Emitter, Absolute Zero) pulse cold that slows every gnome in their ring (`Slow`).
-Standing right next to a working turret **mans** it: +40% fire rate and +15% range, shown as MANNED
-on its label (`Config.Defense.ManReach`, `ManRate`, `ManRange`).
+You can **take a turret's controls**: walk up to a working one and press E (or click it with empty
+hands). It points where you point and fires while you hold click, with +25% damage, +40% fire rate and
++15% range, and its label reads MANNED. E again, or walking away, lets go and it goes back to aiming
+by itself (`Config.Defense.Man*`, `src/client/TurretControl.client.luau`).
 
 **Swapping parts.** With a part in hand, hold click on a seated part of the same kind to swap them
 in one go: the new part takes over the old one's cables and the old one comes out into your hands.
