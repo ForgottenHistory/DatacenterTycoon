@@ -383,6 +383,21 @@ Config.SkipRaid = {
 	MinSeconds = 5, -- nothing to skip once the countdown is this low
 }
 
+-- Die too often in one raid and the gnomes win it: the raid ends, whatever
+-- they are carrying leaves with them, and they loot some cash on the way out
+Config.Rout = {
+	Deaths = 3, -- deaths in one raid, for a player alone
+	PerExtra = 2, -- more allowed for each extra player on the layer
+	Fine = 0.1, -- share of your cash they take
+}
+
+-- Now and then a skeleton sprints across the warehouse. Nobody knows why.
+Config.Skeleton = {
+	CheckEvery = 60, -- seconds between rolls
+	Chance = 0.04,
+	Speed = 48,
+}
+
 -- The trash can beside the pallet: drop a carried part in for this much back
 Config.Trash = {
 	Spot = Vector3.new(-6.5, 0, 5), -- plot-local, floor-standing

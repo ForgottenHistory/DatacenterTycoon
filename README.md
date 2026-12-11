@@ -34,6 +34,11 @@ A **trash can** stands beside the pallet: carry a part you don't want to it and 
 half its price (`Config.Trash`). The raid panel's **SKIP** button calls the next raid in early and
 pays half the income the skipped wait would have earned (`Config.SkipRaid`).
 
+**Overrun.** Dying three times in one raid (two more for each extra player on the layer) loses it:
+every gnome leaves at once with whatever it is carrying, and they take 10% of your cash on the way
+out (`Config.Rout`). Very rarely a skeleton sprints across the warehouse (`Config.Skeleton`); it does
+nothing.
+
 **Power** works the same hands-on way. The breaker cabinet supplies 300 W for free; past that, GPUs
 slow down until you add hamster power (Hamster Mart on the computer):
 

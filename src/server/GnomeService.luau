@@ -98,6 +98,8 @@ export type Raid = {
 	Wave: Config.Wave?, -- the special wave this raid is, if any
 	ForceWave: string?, -- studio testing: the next raid is this wave
 	Boss: Gnome?,
+	Deaths: number, -- player deaths this raid
+	Routed: boolean, -- the players lost this raid: everything is leaving
 	Slowed: { [Humanoid]: number }, -- walk speeds of grabbed players, from before they were grabbed
 }
 
@@ -1808,6 +1810,8 @@ local worldWave: Config.Wave? = nil
 
 local function launch(raid: Raid, compute: number)
 	raid.RaidNumber += 1
+	raid.Deaths = 0
+	raid.Routed = false
 	local wave: Config.Wave? = Config.GetWave(raid.ForceWave)
 	raid.ForceWave = nil
 	if not wave and raid.RaidNumber >= Config.WaveRules.FirstRaid then
@@ -1862,6 +1866,10 @@ local function launch(raid: Raid, compute: number)
 	task.spawn(function()
 		for i, kind in list do
 			if not raid.Running then
+				return
+			end
+			if raid.Routed then
+				raid.Spawning -= #list - i + 1 -- the rest of the column turns around
 				return
 			end
 			local a = angles[(i - 1) % squads + 1] + raid.Rng:NextNumber(-0.12, 0.12)
@@ -1919,12 +1927,22 @@ local function direct(raid: Raid)
 				end
 			end
 		elseif raid.State == "Active" then
+			if raid.Routed then
+				-- stragglers that were still tunnelling in leave too
+				for _, g in table.clone(raid.Gnomes) do
+					escape(raid, g)
+				end
+			end
 			if raid.Count <= 0 and raid.Spawning <= 0 then
 				raid.Wave = nil
 				set("Wave", "")
 				setState(raid, "Calm")
 				raid.NextAt = now + R.Interval
-				raid.Hooks.Notify("Raid over. The gnomes retreat... for now.", "good")
+				if raid.Routed then
+					raid.Routed = false
+				else
+					raid.Hooks.Notify("Raid over. The gnomes retreat... for now.", "good")
+				end
 				raid.Hooks.RaidEnded()
 			end
 		end
@@ -1952,6 +1970,8 @@ function GnomeService.Start(hooks: Hooks): Raid
 		Wave = nil,
 		ForceWave = nil,
 		Boss = nil,
+		Deaths = 0,
+		Routed = false,
 		Slowed = {},
 	}
 	hooks.Set("Wave", "")
@@ -1977,6 +1997,33 @@ end
 -- The special wave every floor's raids are right now (nil: ordinary raids)
 function GnomeService.SetWorldWave(id: string?)
 	worldWave = Config.GetWave(id)
+end
+
+-- A player on the layer died. Returns true if that was one death too many and
+-- the raid is lost: every gnome leaves at once, with whatever it is carrying.
+function GnomeService.PlayerDied(raid: Raid): boolean
+	if raid.State ~= "Active" or raid.Routed then
+		return false
+	end
+	raid.Deaths += 1
+	local crew = math.max(#raid.Hooks.Targets(), 1)
+	local limit = Config.Rout.Deaths + (crew - 1) * Config.Rout.PerExtra
+	if raid.Deaths < limit then
+		local left = limit - raid.Deaths
+		raid.Hooks.Notify(`Down {raid.Deaths}/{limit}. {left} more and the gnomes take the floor.`, "bad")
+		return false
+	end
+	raid.Routed = true
+	for _, g in table.clone(raid.Gnomes) do
+		if g.Kind.Boss then
+			raid.Hooks.Notify(`{g.Kind.Name} laughs and walks out.`, "bad")
+			table.clear(g.Carrying) -- its loot goes with it, without a line per card
+			remove(raid, g)
+		else
+			escape(raid, g)
+		end
+	end
+	return true
 end
 
 -- Cuts the calm short: the "incoming" warning starts now. Returns the seconds

@@ -992,6 +992,14 @@ local function onPlayerAdded(player: Player)
 					BuildService.StopHold(hands)
 					BuildService.DropCable(hands)
 				end
+				-- one death too many in a raid and the gnomes win it
+				local floor = seat.Floor
+				if floor and floor.Open and GnomeService.PlayerDied(floor.Raid) then
+					local fine = math.floor(math.max(floor.Data.Cash, 0) * Config.Rout.Fine)
+					floor.Data.Cash -= fine
+					notify(floor, `OVERRUN! The gnomes take the floor, and {Format.Money(fine)} on their way out.`, "alert")
+					refresh(floor)
+				end
 				task.wait(Players.RespawnTime)
 				if player.Parent and seats[player] == seat then
 					player:LoadCharacter()
