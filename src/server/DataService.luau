@@ -16,6 +16,7 @@ export type PlayerData = {
 	Turrets: { Config.TurretRecord },
 	Stock: { string }, -- part ids waiting on the delivery pallet (carried parts are saved here too)
 	PackTier: number,
+	CoreTier: number, -- network core level (Config.CoreTiers)
 }
 
 local DataService = {}
@@ -42,6 +43,7 @@ local function defaultData(): PlayerData
 		Turrets = {},
 		Stock = {},
 		PackTier = 1,
+		CoreTier = 1,
 	}
 end
 
@@ -111,6 +113,7 @@ local function reconcile(raw: any): PlayerData
 		Turrets = {},
 		Stock = {},
 		PackTier = math.clamp(math.floor(tonumber(raw.PackTier) or 1), 1, #Config.Packs),
+		CoreTier = 1,
 	}
 	if type(raw.Stock) == "table" then
 		for _, id in raw.Stock do
@@ -145,6 +148,14 @@ local function reconcile(raw: any): PlayerData
 	end
 	if next(data.Racks) == nil then
 		data.Racks["1"] = Config.StarterRack()
+	end
+	local savedCore = tonumber(raw.CoreTier)
+	if savedCore then
+		data.CoreTier = math.clamp(math.floor(savedCore), 1, #Config.CoreTiers)
+	else
+		-- Saved before cores had tiers: start with one that carries what they already run
+		local _, load = Config.Network(data.Racks, #Config.CoreTiers)
+		data.CoreTier = Config.CoreFor(load)
 	end
 	return data
 end

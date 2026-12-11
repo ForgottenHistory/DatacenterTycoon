@@ -1,6 +1,7 @@
 --!strict
--- HUD, toolbar, the parts catalog, hands-on building (click / hold on what
--- you're pointing at), the gun, the raid warning panel and upgrades.
+-- HUD, toolbar, hands-on building (click / hold on what you're pointing at),
+-- the gun, turret placement and the raid warning panel. Shopping and upgrades
+-- happen on the desk computer (see Computer).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -22,6 +23,7 @@ local notifyRemote = remotes:WaitForChild("Notify") :: RemoteEvent
 local holdRemote = remotes:WaitForChild("Hold") :: RemoteEvent
 local Fx = require(script.Parent:WaitForChild("Fx")) :: any
 local Sfx = require(script.Parent:WaitForChild("Sfx")) :: any
+local Computer = require(script.Parent:WaitForChild("Computer")) :: any
 
 local GUN_TOOL = "Blaster"
 
@@ -79,20 +81,6 @@ local tools: { Tool } = {
 }
 local buildToolCount = #tools
 
-for _, turret in Config.TurretTypes do
-	table.insert(tools, {
-		Id = turret.Id,
-		Title = turret.Name,
-		Action = "PlaceTurret",
-		Target = "Floor",
-		Extra = turret.Id,
-		Cost = turret.Cost,
-		Color = turret.Color,
-		Key = turret.Key,
-		Bar = "Defense",
-		Hint = `{turret.Name}: {turret.Hint} Click the floor to place.`,
-	})
-end
 table.insert(tools, {
 	Id = "Upgrade",
 	Title = "Upgrade",
@@ -102,7 +90,7 @@ table.insert(tools, {
 	Color = Color3.fromRGB(110, 255, 140),
 	Key = "G",
 	Bar = "Defense",
-	Hint = "Click a turret to upgrade it (max Lv 3)",
+	Hint = "Click a turret to upgrade it (max Lv 3). New turrets are ordered at the computer.",
 })
 table.insert(tools, {
 	Id = "Sell",
@@ -362,11 +350,16 @@ local function updateCash()
 	local cash = (player:GetAttribute("Cash") :: number?) or 0
 	local income = (player:GetAttribute("Income") :: number?) or 0
 	cashLabel.Text = Format.Money(cash)
-	incomeLabel.Text = `+{Format.Money(income)}/s`
+	local throttled = ((player:GetAttribute("NetLoad") :: number?) or 0) > ((player:GetAttribute("NetCapacity") :: number?) or 0)
+	incomeLabel.Text = `+{Format.Money(income)}/s` .. (if throttled then "  (network full)" else "")
+	incomeLabel.TextColor3 = if throttled then Color3.fromRGB(255, 170, 40) else Color3.fromRGB(80, 230, 120)
 	updateButtons()
 end
 player:GetAttributeChangedSignal("Cash"):Connect(updateCash)
 player:GetAttributeChangedSignal("Income"):Connect(updateCash)
+player:GetAttributeChangedSignal("NetLoad"):Connect(updateCash)
+player:GetAttributeChangedSignal("NetCapacity"):Connect(updateCash)
+player:GetAttributeChangedSignal("WeaponTier"):Connect(updateCash)
 
 -- A ping when something you built starts earning
 local lastIncome = (player:GetAttribute("Income") :: number?) or 0
@@ -453,7 +446,7 @@ type Act = {
 }
 
 local GOOD = Color3.fromRGB(110, 255, 140)
-local KIND_NAMES = { Psu = "PSU", Switch = "Network Switch", Gpu = "GPU", Rack = "Rack Kit" }
+local KIND_NAMES = { Psu = "PSU", Switch = "Network Switch", Gpu = "GPU", Rack = "Rack Kit", Turret = "turret" }
 
 local function handsMode(): boolean
 	return currentTool == nil or currentTool.Id == "Remove"
@@ -546,6 +539,10 @@ local function resolve(inst: Instance): Act
 		return info("You're holding a cable. Click a matching port, or press Q to drop it.")
 	end
 
+	if kind == "Computer" then
+		return { Key = "Computer", Text = "Click to use the computer  (parts, upgrades, turrets)", Mode = "click", Action = "OpenComputer", A = "", B = "" }
+	end
+
 	if kind == "Crate" then
 		local part = Config.GetPart(inst:GetAttribute("PartId"))
 		local name = if part then part.Name else "crate"
@@ -566,7 +563,7 @@ local function resolve(inst: Instance): Act
 		if carriedOfKind("Rack") then
 			return { Key = "PlaceKit|" .. slot, Text = "Click to set the Rack Kit down here", Mode = "click", Action = "PlaceKit", A = slot, B = "" }
 		end
-		return info("Empty rack spot. Order a Rack Kit and carry it here.")
+		return info("Empty rack spot. Order a Rack Kit at the computer and carry it here.")
 	elseif kind == "Rack" then
 		if inst:GetAttribute("Built") == false then
 			local step = ((inst:GetAttribute("Progress") :: number?) or 0) + 1
@@ -720,6 +717,11 @@ local function handsClick(ray: Ray)
 		startHold(act)
 		return
 	end
+	if act.Action == "OpenComputer" then
+		Sfx.Play("Plug")
+		Computer.Open()
+		return
+	end
 	if handsBusy then
 		return
 	end
@@ -768,8 +770,10 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 
-	if not UserInputService.MouseEnabled then
+	if not UserInputService.MouseEnabled or Computer.IsOpen() then
 		setHover(nil)
+		hoverAct = nil
+		hintLabel.Text = ""
 		return
 	end
 	local camera = Workspace.CurrentCamera
@@ -938,11 +942,19 @@ local function turretOverlap(lx: number, lz: number, footprint: number): boolean
 	return false
 end
 
+-- The turret you'd set down right now: the crate in your hands, with no tool out
+local function carriedTurret(): any
+	if currentTool ~= nil or Computer.IsOpen() or ((player:GetAttribute("Cable") :: string?) or "") ~= "" then
+		return nil
+	end
+	local part = Config.GetPart(carried()[(player:GetAttribute("CarryActive") :: number?) or 1])
+	return if part and part.Kind == "Turret" then Config.GetTurret(part.Id) else nil
+end
+
 local function updateGhost(ray: Ray)
-	local tool = currentTool
-	local tt = if tool and tool.Target == "Floor" then Config.GetTurret(tool.Extra) else nil
+	local tt = carriedTurret()
 	local origin = player:GetAttribute("PlotOrigin") :: Vector3?
-	if not tool or not tt or not origin then
+	if not tt or not origin then
 		clearGhost()
 		return
 	end
@@ -990,13 +1002,13 @@ local function updateGhost(ray: Ray)
 	ring.Color = color
 	ghostSpot = if reason then nil else Vector3.new(lx, 0, lz)
 	ghostReason = reason
-	hintLabel.Text = if reason then `{tt.Name}: {reason}` else `{tool.Hint}   (Q to cancel)`
+	hintLabel.Text = if reason then `{tt.Name}: {reason}` else `Click the floor to deploy the {tt.Name}`
 end
 
 local placing = false
 local function placeTurretAt(ray: Ray)
-	local tool = currentTool
-	if not tool or placing then
+	local tt = carriedTurret()
+	if not tt or placing then
 		return
 	end
 	updateGhost(ray)
@@ -1007,10 +1019,13 @@ local function placeTurretAt(ray: Ray)
 	end
 	placing = true
 	local ok, success, message = pcall(function()
-		return actionRemote:InvokeServer("PlaceTurret", tool.Extra, spot)
+		return actionRemote:InvokeServer("PlaceTurret", tt.Id, spot)
 	end)
 	placing = false
 	if ok then
+		if success then
+			Sfx.Play("Seat")
+		end
 		toast(message, success)
 	else
 		toast("Connection hiccup, try again", false)
@@ -1027,7 +1042,8 @@ end
 
 RunService.RenderStepped:Connect(function()
 	local tool = currentTool
-	if tool and tool.Target == "Floor" and UserInputService.MouseEnabled then
+	local pointing = hoverAct ~= nil and hoverAct.Mode ~= "none" -- about to use something instead
+	if carriedTurret() and not pointing and UserInputService.MouseEnabled then
 		local mouse = UserInputService:GetMouseLocation()
 		updateGhost(Workspace.CurrentCamera:ViewportPointToRay(mouse.X, mouse.Y))
 	elseif ghost then
@@ -1054,7 +1070,15 @@ end)
 local busy = false
 local function tryBuildAt(screenPos: Vector3)
 	if handsMode() then
-		handsClick(Workspace.CurrentCamera:ScreenPointToRay(screenPos.X, screenPos.Y))
+		local ray = Workspace.CurrentCamera:ScreenPointToRay(screenPos.X, screenPos.Y)
+		if carriedTurret() then
+			local act = handsHover(ray)
+			if not act or act.Mode == "none" then
+				placeTurretAt(ray)
+				return
+			end
+		end
+		handsClick(ray)
 		return
 	end
 	local tool = currentTool
@@ -1063,10 +1087,6 @@ local function tryBuildAt(screenPos: Vector3)
 	end
 	if tool.Id == "Gun" then
 		shoot(Workspace.CurrentCamera:ScreenPointToRay(screenPos.X, screenPos.Y))
-		return
-	end
-	if tool.Target == "Floor" then
-		placeTurretAt(Workspace.CurrentCamera:ScreenPointToRay(screenPos.X, screenPos.Y))
 		return
 	end
 	local camera = Workspace.CurrentCamera
@@ -1087,6 +1107,12 @@ local function tryBuildAt(screenPos: Vector3)
 end
 
 UserInputService.InputBegan:Connect(function(input, processed)
+	if Computer.IsOpen() then
+		if input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.Escape then
+			Computer.Close()
+		end
+		return
+	end
 	if processed then
 		return
 	end
@@ -1243,227 +1269,12 @@ task.spawn(function()
 		end
 		if state == "Active" and lastRaidState ~= "Active" and lastRaidState ~= "" then
 			Sfx.Play("Alarm")
+			Computer.Close() -- no shopping mid-raid: look up
 		end
 		lastRaidState = state
 		task.wait(0.1)
 	end
 end)
-
--- ── Armory ───────────────────────────────────────────────────────────────
-
-local armory = make("Frame", {
-	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -12, 0.5, 0),
-	Size = UDim2.fromOffset(230, 272),
-	BackgroundColor3 = Color3.fromRGB(20, 22, 28),
-	BackgroundTransparency = 0.15,
-	Parent = gui,
-}, { corner(12) })
-make("TextLabel", {
-	Size = UDim2.new(1, -20, 0, 24),
-	Position = UDim2.fromOffset(10, 8),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBlack,
-	TextScaled = true,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	TextColor3 = Color3.new(1, 1, 1),
-	Text = "UPGRADES",
-	Parent = armory,
-})
-
-type UpgradeRow = { List: { any }, Attribute: string, Action: string, Stat: (any) -> string, Current: TextLabel, Button: TextButton }
-local rows: { UpgradeRow } = {}
-
-local function upgradeRow(y: number, list: { any }, attribute: string, action: string, stat: (any) -> string)
-	local current = make("TextLabel", {
-		Size = UDim2.new(1, -20, 0, 18),
-		Position = UDim2.fromOffset(10, y),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBold,
-		TextScaled = true,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextColor3 = Color3.fromRGB(200, 200, 210),
-		Text = "",
-		Parent = armory,
-	})
-	local button = make("TextButton", {
-		Size = UDim2.new(1, -20, 0, 44),
-		Position = UDim2.fromOffset(10, y + 22),
-		BackgroundColor3 = Color3.fromRGB(38, 41, 50),
-		Font = Enum.Font.GothamBold,
-		TextSize = 14,
-		TextWrapped = true,
-		TextColor3 = Color3.new(1, 1, 1),
-		Text = "",
-		Parent = armory,
-	}, { corner(8) })
-	local row: UpgradeRow = { List = list, Attribute = attribute, Action = action, Stat = stat, Current = current, Button = button }
-	table.insert(rows, row)
-	button.Activated:Connect(function()
-		if busy then
-			return
-		end
-		busy = true
-		local ok, success, message = pcall(function()
-			return actionRemote:InvokeServer(action, "")
-		end)
-		busy = false
-		if ok then
-			toast(message, success)
-		else
-			toast("Connection hiccup, try again", false)
-		end
-	end)
-end
-
-upgradeRow(40, Config.Weapons, "WeaponTier", "BuyWeapon", function(w)
-	return `{w.Damage} dmg, {w.FireRate}/s{if w.Splash > 0 then ", splash" else ""}`
-end)
-upgradeRow(116, Config.Armor, "ArmorTier", "BuyArmor", function(a)
-	return `{a.MaxHealth} HP`
-end)
-upgradeRow(192, Config.Packs, "PackTier", "BuyPack", function(p)
-	return `carry {p.Slots} part{if p.Slots == 1 then "" else "s"}`
-end)
-
-local function updateArmory()
-	local cash = (player:GetAttribute("Cash") :: number?) or 0
-	for _, row in rows do
-		local tier = (player:GetAttribute(row.Attribute) :: number?) or 1
-		local cur = row.List[tier]
-		local nxt = row.List[tier + 1]
-		row.Current.Text = `{cur.Name}  ·  {row.Stat(cur)}`
-		if nxt then
-			row.Button.Text = `Upgrade: {nxt.Name} ({row.Stat(nxt)})\n{Format.Money(nxt.Cost)}`
-			row.Button.TextColor3 = if cash >= nxt.Cost then Color3.fromRGB(110, 255, 140) else Color3.fromRGB(255, 130, 130)
-			row.Button.AutoButtonColor = true
-		else
-			row.Button.Text = "MAXED OUT"
-			row.Button.TextColor3 = Color3.fromRGB(255, 200, 60)
-			row.Button.AutoButtonColor = false
-		end
-	end
-end
-player:GetAttributeChangedSignal("Cash"):Connect(updateArmory)
-player:GetAttributeChangedSignal("WeaponTier"):Connect(function()
-	updateArmory()
-	updateButtons()
-end)
-player:GetAttributeChangedSignal("ArmorTier"):Connect(updateArmory)
-player:GetAttributeChangedSignal("PackTier"):Connect(updateArmory)
-updateArmory()
-
--- ── Parts catalog ────────────────────────────────────────────────────────
-
-local catalog = make("Frame", {
-	Position = UDim2.fromOffset(12, 138),
-	Size = UDim2.fromOffset(240, 50 + #Config.Parts * 34),
-	BackgroundColor3 = Color3.fromRGB(20, 22, 28),
-	BackgroundTransparency = 0.15,
-	Parent = gui,
-}, { corner(12) })
-make("TextLabel", {
-	Size = UDim2.new(1, -20, 0, 20),
-	Position = UDim2.fromOffset(10, 6),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBlack,
-	TextScaled = true,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	TextColor3 = Color3.new(1, 1, 1),
-	Text = "ORDER PARTS",
-	Parent = catalog,
-})
-local stockLabel = make("TextLabel", {
-	Size = UDim2.new(1, -20, 0, 14),
-	Position = UDim2.fromOffset(10, 27),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.Gotham,
-	TextSize = 12,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	TextColor3 = Color3.fromRGB(170, 170, 180),
-	Text = "",
-	Parent = catalog,
-})
-
-local priceLabels: { [string]: TextLabel } = {}
-for i, part in Config.Parts do
-	local row = make("TextButton", {
-		Position = UDim2.fromOffset(8, 12 + i * 34),
-		Size = UDim2.new(1, -16, 0, 30),
-		BackgroundColor3 = Color3.fromRGB(38, 41, 50),
-		AutoButtonColor = true,
-		Text = "",
-		Parent = catalog,
-	}, {
-		corner(6),
-		make("Frame", { Size = UDim2.new(0, 4, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundColor3 = part.Color, BorderSizePixel = 0 }, { corner(2) }),
-		make("TextLabel", {
-			Position = UDim2.fromOffset(14, 2),
-			Size = UDim2.new(1, -76, 0, 15),
-			BackgroundTransparency = 1,
-			Font = Enum.Font.GothamBold,
-			TextSize = 13,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			TextColor3 = Color3.new(1, 1, 1),
-			Text = part.Name,
-		}),
-		make("TextLabel", {
-			Position = UDim2.fromOffset(14, 16),
-			Size = UDim2.new(1, -76, 0, 12),
-			BackgroundTransparency = 1,
-			Font = Enum.Font.Gotham,
-			TextSize = 11,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			TextColor3 = Color3.fromRGB(170, 170, 180),
-			Text = part.Spec,
-		}),
-	})
-	priceLabels[part.Id] = make("TextLabel", {
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -8, 0.5, 0),
-		Size = UDim2.fromOffset(58, 18),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBlack,
-		TextSize = 14,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		Text = "",
-		Parent = row,
-	})
-	row.Activated:Connect(function()
-		if busy then
-			return
-		end
-		busy = true
-		local ok, success, message = pcall(function()
-			return actionRemote:InvokeServer("Order", part.Id, "")
-		end)
-		busy = false
-		if ok then
-			if success then
-				Sfx.Play("Drop") -- the crate lands on the pallet
-			end
-			toast(message, success)
-		else
-			toast("Connection hiccup, try again", false)
-		end
-	end)
-end
-
-local function updateCatalog()
-	local cash = (player:GetAttribute("Cash") :: number?) or 0
-	for _, part in Config.Parts do
-		local cost = if part.Kind == "Rack" then (player:GetAttribute("RackCost") :: number?) or 0 else part.Cost
-		local label = priceLabels[part.Id]
-		label.Text = Format.Money(cost)
-		label.TextColor3 = if cash >= cost then Color3.fromRGB(110, 255, 140) else Color3.fromRGB(255, 110, 110)
-	end
-	local stock = (player:GetAttribute("StockCount") :: number?) or 0
-	stockLabel.Text = `Lands on the pallet  ·  {stock}/{Config.Build.StockMax} crates`
-end
-player:GetAttributeChangedSignal("Cash"):Connect(updateCatalog)
-player:GetAttributeChangedSignal("RackCost"):Connect(updateCatalog)
-player:GetAttributeChangedSignal("StockCount"):Connect(updateCatalog)
-updateCatalog()
 
 -- ── What you're carrying ─────────────────────────────────────────────────
 
@@ -1562,5 +1373,7 @@ local function updateGuide()
 end
 player:GetAttributeChangedSignal("Guide"):Connect(updateGuide)
 updateGuide()
+
+Computer.Init({ Gui = gui, Config = Config, Format = Format, Action = actionRemote, Sfx = Sfx })
 
 updateButtons()

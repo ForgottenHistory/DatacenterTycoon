@@ -21,4 +21,9 @@ function Format.Money(n: number): string
 	return text
 end
 
+-- 1234 -> "1.23K"
+function Format.Number(n: number): string
+	return string.sub(Format.Money(n), 2)
+end
+
 return Format

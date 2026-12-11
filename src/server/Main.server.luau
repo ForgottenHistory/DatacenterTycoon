@@ -57,11 +57,12 @@ local function countRacks(data: DataService.PlayerData): number
 end
 
 local function refresh(player: Player, session: Session)
-	local income = 0
-	for _, rack in session.Data.Racks do
-		income += Config.RackIncome(rack)
-	end
+	local income, load, capacity = Config.Network(session.Data.Racks, session.Data.CoreTier)
 	session.Income = income
+	player:SetAttribute("CoreTier", session.Data.CoreTier)
+	player:SetAttribute("NetLoad", load)
+	player:SetAttribute("NetCapacity", capacity)
+	PlotService.RenderCore(session.Plot, session.Data.CoreTier, load, capacity)
 	session.CashValue.Value = math.floor(session.Data.Cash)
 	player:SetAttribute("Cash", session.Data.Cash)
 	player:SetAttribute("Income", income)
@@ -140,7 +141,26 @@ function actions.SellCrate(session, index)
 end
 
 function actions.BuyPack(session)
+	if not BuildService.AtDesk(session.Hands) then
+		return false, "Upgrades are bought at the computer"
+	end
 	return BuildService.BuyPack(session.Hands)
+end
+
+function actions.BuyCore(session)
+	if not BuildService.AtDesk(session.Hands) then
+		return false, "Upgrades are bought at the computer"
+	end
+	local core = Config.CoreTiers[session.Data.CoreTier + 1]
+	if not core then
+		return false, "Already maxed out!"
+	end
+	local ok, err = spend(session, core.Cost)
+	if not ok then
+		return false, err
+	end
+	session.Data.CoreTier = core.Tier
+	return true, `Network core upgraded: {core.Name} ({Format.Number(core.Capacity)} Gb)`
 end
 
 function actions.PlaceKit(session, slot)
@@ -179,9 +199,14 @@ function actions.PlaceTurret(session, typeId, at)
 	if blocked then
 		return false, blocked
 	end
-	local ok, err = spend(session, tt.Cost)
-	if not ok then
-		return false, err
+	-- Turrets are bought at the computer and arrive as crates: you place the one you carry
+	local root = session.Plot.Owner.Character and session.Plot.Owner.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local spot = session.Plot.Origin * Vector3.new(x, 3, z)
+	if not root or (root.Position - spot).Magnitude > 70 then
+		return false, "Get closer"
+	end
+	if not BuildService.TakeTurret(session.Hands, tt.Id) then
+		return false, `Order a {tt.Name} at the computer and carry it here`
 	end
 	TurretService.Place(session.Defense, tt, x, z)
 	return true, `{tt.Name} deployed!`
@@ -215,6 +240,9 @@ function actions.SellTurret(session, id)
 end
 
 function actions.BuyWeapon(session)
+	if not BuildService.AtDesk(session.Hands) then
+		return false, "Upgrades are bought at the computer"
+	end
 	local nextTier = session.Data.WeaponTier + 1
 	local weapon = Config.Weapons[nextTier]
 	if not weapon then
@@ -230,6 +258,9 @@ function actions.BuyWeapon(session)
 end
 
 function actions.BuyArmor(session)
+	if not BuildService.AtDesk(session.Hands) then
+		return false, "Upgrades are bought at the computer"
+	end
 	local nextTier = session.Data.ArmorTier + 1
 	local armor = Config.Armor[nextTier]
 	if not armor then

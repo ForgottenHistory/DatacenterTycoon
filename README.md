@@ -9,7 +9,7 @@ gun, armor and floor-standing turrets.
 
 Nothing is instant. Each rack is put together by hand:
 
-1. **Order** parts from the catalog. They arrive as crates on the delivery pallet.
+1. **Order** parts at the desk computer (Parts Shop). They arrive as crates on the delivery pallet.
 2. **Carry** them (one at a time until you upgrade your pack) and set a Rack Kit on a floor pad.
 3. **Hold** to assemble the kit, slot a PSU, switch and GPUs into their bays, and hold to push each one home.
 4. **Cable** it: drag a power cable from the breaker cabinet and a network cable from the core
@@ -18,6 +18,12 @@ Nothing is instant. Each rack is put together by hand:
 A rack only earns when its PSU can cover its GPUs' watts. Gnomes yank GPUs off their rails and
 tanks blow uplinks out, so raids leave repair work behind. The rules live in `src/shared/Config.luau`
 (`Parts`, `Bays`, `Ports`, `Build`) and the server logic in `src/server/BuildService.luau`.
+
+The desk computer also runs **Upgrades** (gun, armor, carrying capacity, network core) and the
+**Turret Depot**: turrets ship as crates too, and are set down by carrying one out and clicking the floor.
+
+Every working GPU puts traffic on the **network core**. Past the core's capacity GPU income is
+throttled, so the core has to be upgraded as compute grows (`Config.CoreTiers`).
 
 ## Setup
 

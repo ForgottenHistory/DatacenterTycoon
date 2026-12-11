@@ -60,6 +60,8 @@ local function wherePosition(h: Hands, where: string): Vector3?
 		return (o * CFrame.new(B.Breaker.X, 3, B.Breaker.Z)).Position
 	elseif where == "Depot" then
 		return (o * CFrame.new(B.Depot.X, 3, B.Depot.Z)).Position
+	elseif where == "Desk" then
+		return (o * CFrame.new(B.Desk.X, 3, B.Desk.Z + 2)).Position
 	end
 	local slot = tonumber(where)
 	if not slot or slot % 1 ~= 0 or slot < 1 or slot > Config.MaxRacks then
@@ -146,7 +148,7 @@ end
 
 -- ── Guide: the next thing to do, shown under the cash display ────────────
 
-local KIND_NAMES = { Psu = "PSU", Switch = "Network Switch", Gpu = "GPU", Rack = "Rack Kit" }
+local KIND_NAMES = { Psu = "PSU", Switch = "Network Switch", Gpu = "GPU", Rack = "Rack Kit", Turret = "turret" }
 local BAY_NAMES = { Psu = "the bottom bay", Switch = "the bay above the PSU", Gpu = "one of the top four bays" }
 
 local function fetchStep(h: Hands, kind: string, into: string?): string
@@ -156,7 +158,7 @@ local function fetchStep(h: Hands, kind: string, into: string?): string
 	elseif has(h.Data.Stock, kind) then
 		return `Pick up the {name} from the delivery pallet`
 	end
-	return `Order a {name} from the parts list`
+	return `Order a {name} at the computer (Shop)`
 end
 
 local function guide(h: Hands): string
@@ -168,6 +170,10 @@ local function guide(h: Hands): string
 			return if cable.Role == "Source" then "Carry the network cable to a rack and click its blue uplink port" else "Carry the cable to the network core and click it"
 		end
 		return if cable.Role == "A" then "Click a free port on this rack's switch" else "Click the data port on a GPU in this rack"
+	end
+	local inHand = Config.GetPart(h.Carry[h.Active])
+	if inHand and inHand.Kind == "Turret" then
+		return `Click open floor near your racks to deploy the {inHand.Name}`
 	end
 	local empty = false -- some finished rack has no GPUs yet
 	local ordered = {}
@@ -218,11 +224,18 @@ local function guide(h: Hands): string
 			empty = true
 		end
 	end
+	local _, load, capacity = Config.Network(h.Data.Racks, h.Data.CoreTier)
+	if load > capacity then
+		return `Network core overloaded ({Format.Number(load)}/{Format.Number(capacity)} Gb). Upgrade it at the computer (Upgrades)`
+	end
 	if has(h.Carry, "Rack") or has(h.Data.Stock, "Rack") then
 		return fetchStep(h, "Rack", nil)
 	end
 	if empty then
 		return fetchStep(h, "Gpu", BAY_NAMES.Gpu)
+	end
+	if has(h.Data.Stock, "Turret") then
+		return "A turret is waiting on the delivery pallet. Carry it out and set it down"
 	end
 	return "All racks running. Fill empty bays with GPUs or order a Rack Kit to expand."
 end
@@ -361,6 +374,9 @@ function BuildService.Order(h: Hands, partId: any): (boolean, string?)
 	if not part then
 		return false, "Unknown part"
 	end
+	if not near(h, "Desk", B.DeskReach - B.Reach) then
+		return false, "Orders are placed at the computer"
+	end
 	if #h.Data.Stock >= B.StockMax then
 		return false, "Delivery pallet is full. Pick some crates up first."
 	end
@@ -442,6 +458,22 @@ function BuildService.SellCrate(h: Hands, index: any): (boolean, string?)
 	PlotService.RenderStock(h.Plot, h.Data.Stock)
 	changed(h)
 	return true, `Returned {part.Name} for {Format.Money(refund)}`
+end
+
+-- Upgrades are bought at the computer too
+function BuildService.AtDesk(h: Hands): boolean
+	return near(h, "Desk", B.DeskReach - B.Reach)
+end
+
+-- Uses up a carried turret crate of this type. False if you aren't carrying one.
+function BuildService.TakeTurret(h: Hands, typeId: string): boolean
+	local index = if h.Carry[h.Active] == typeId then h.Active else table.find(h.Carry, typeId)
+	if not index then
+		return false
+	end
+	takeCarried(h, index)
+	PlotService.RenderCarry(h.Owner.Character, h.Carry)
+	return true
 end
 
 function BuildService.BuyPack(h: Hands): (boolean, string?)

@@ -77,7 +77,7 @@ end
 export type Part = {
 	Id: string,
 	Name: string,
-	Kind: string, -- "Rack", "Psu", "Switch" or "Gpu"
+	Kind: string, -- "Rack", "Psu", "Switch", "Gpu" or "Turret"
 	Cost: number, -- the rack kit's real price grows with every rack (NextRackCost)
 	Color: Color3,
 	Spec: string, -- short line for the catalog
@@ -185,7 +185,22 @@ Config.Build = {
 	Depot = Vector3.new(-14, 0, 6),
 	Core = Vector3.new(0, 0, -6),
 	Breaker = Vector3.new(10, 0, -6),
+	Desk = Vector3.new(14, 0, 8),
+	DeskReach = 16, -- the computer only takes orders while you're standing at it
 }
+
+-- The network core carries every GPU's traffic. Each GPU needs as much
+-- bandwidth as it earns per second; past the core's capacity, GPU income is
+-- scaled down to what fits.
+export type CoreTier = { Tier: number, Name: string, Cost: number, Capacity: number }
+Config.CoreTiers = {
+	{ Tier = 1, Name = "Office Switch", Cost = 0, Capacity = 10 },
+	{ Tier = 2, Name = "Rack Router", Cost = 400, Capacity = 60 },
+	{ Tier = 3, Name = "Core Router", Cost = 6000, Capacity = 400 },
+	{ Tier = 4, Name = "Fiber Backbone", Cost = 70000, Capacity = 2500 },
+	{ Tier = 5, Name = "Hyperscale Spine", Cost = 900000, Capacity = 20000 },
+	{ Tier = 6, Name = "Planetary Mesh", Cost = 12000000, Capacity = 100000 },
+} :: { CoreTier }
 
 -- What you can carry on your back at once
 Config.Packs = {
@@ -439,6 +454,13 @@ for _, t in Config.TurretTypes do
 	turretsById[t.Id] = t
 end
 
+-- Turrets ship in crates like everything else: order one, carry it out, set it down.
+for _, t in Config.TurretTypes do
+	local part: Part = { Id = t.Id, Name = t.Name, Kind = "Turret", Cost = t.Cost, Color = t.Color, Spec = t.Hint }
+	table.insert(Config.Parts, part)
+	partsById[t.Id] = part
+end
+
 function Config.GetTurret(id: any): TurretType?
 	if type(id) ~= "string" then
 		return nil
@@ -504,9 +526,13 @@ function Config.TurretBlocked(x: number, z: number, footprint: number, padCount:
 	if overlaps(x, z, half, half, 0, -6, 4.5, 3.5) or overlaps(x, z, half, half, 0, 14, 4, 4) then
 		return "Spot is taken"
 	end
-	-- Delivery pallet and breaker cabinet
-	local depot, breaker = Config.Build.Depot, Config.Build.Breaker
-	if overlaps(x, z, half, half, depot.X, depot.Z, 5.5, 4.5) or overlaps(x, z, half, half, breaker.X, breaker.Z, 3.5, 3) then
+	-- Delivery pallet, breaker cabinet and the desk
+	local depot, breaker, desk = Config.Build.Depot, Config.Build.Breaker, Config.Build.Desk
+	if
+		overlaps(x, z, half, half, depot.X, depot.Z, 5.5, 4.5)
+		or overlaps(x, z, half, half, breaker.X, breaker.Z, 3.5, 3)
+		or overlaps(x, z, half, half, desk.X, desk.Z + 1, 4.5, 4.5)
+	then
 		return "Spot is taken"
 	end
 	return nil
@@ -550,6 +576,32 @@ end
 
 function Config.RackIncome(rack: Rack): number
 	return Config.RackStatus(rack).Income
+end
+
+-- Whole-datacenter income once the network core's limit is applied.
+-- Load is the bandwidth the working GPUs want; base rack income isn't throttled.
+function Config.Network(racks: { [string]: Rack }, coreTier: number): (number, number, number)
+	local core = Config.CoreTiers[coreTier] or Config.CoreTiers[1]
+	local base, load = 0, 0
+	for _, rack in racks do
+		local income = Config.RackStatus(rack).Income
+		if income > 0 then
+			base += Config.Rack.BaseIncome
+			load += income - Config.Rack.BaseIncome
+		end
+	end
+	local carried = math.min(load, core.Capacity)
+	return math.floor(base + carried), load, core.Capacity
+end
+
+-- Smallest core that carries this much traffic (for saves from before cores had tiers)
+function Config.CoreFor(load: number): number
+	for _, core in Config.CoreTiers do
+		if core.Capacity >= load then
+			return core.Tier
+		end
+	end
+	return #Config.CoreTiers
 end
 
 return Config

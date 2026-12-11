@@ -21,6 +21,10 @@ export type Plot = {
 	Stock: Folder,
 	CorePlug: Attachment,
 	BreakerPlug: Attachment,
+	Core: BasePart,
+	CoreStack: Folder, -- extra units stacked on the core as it's upgraded
+	CoreSign: BillboardGui,
+	CoreLabel: TextLabel,
 }
 
 local PlotService = {}
@@ -94,7 +98,7 @@ local function target(part: BasePart, kind: string, owner: Player, slot: string)
 	return part
 end
 
-local function sign(adornee: BasePart, text: string, color: Color3, offsetY: number)
+local function sign(adornee: BasePart, text: string, color: Color3, offsetY: number): (BillboardGui, TextLabel)
 	local billboard = Instance.new("BillboardGui")
 	billboard.Size = UDim2.fromOffset(150, 26)
 	billboard.StudsOffset = Vector3.new(0, offsetY, 0)
@@ -110,6 +114,7 @@ local function sign(adornee: BasePart, text: string, color: Color3, offsetY: num
 	label.Text = text
 	label.Parent = billboard
 	billboard.Parent = adornee
+	return billboard, label
 end
 
 -- A socket's attachment: its X axis points straight out of `face`, which is
@@ -166,7 +171,12 @@ local function buildWarehouse(plot: Plot)
 	core.CanCollide = true
 	decor(makePart("Jacks", Vector3.new(2.4, 0.6, 0.1), core.CFrame * CFrame.new(-0.6, -3.3, -2.05), COLORS.Cable, Enum.Material.Neon, model))
 	plot.CorePlug = plug(core, CFrame.new(-0.6, -3.3, -2.05) * OUT_BACK)
-	sign(core, "NETWORK CORE", COLORS.Cable, 5.4)
+	plot.Core = core
+	plot.CoreSign, plot.CoreLabel = sign(core, "NETWORK CORE", COLORS.Cable, 5.4)
+	plot.CoreSign.Size = UDim2.fromOffset(230, 44)
+	plot.CoreStack = Instance.new("Folder")
+	plot.CoreStack.Name = "CoreStack"
+	plot.CoreStack.Parent = model
 
 	-- Floor-standing breaker cabinet: every rack's power cable starts here
 	local b = Config.Build.Breaker
@@ -195,6 +205,78 @@ local function buildWarehouse(plot: Plot)
 	plot.Stock = Instance.new("Folder")
 	plot.Stock.Name = "Stock"
 	plot.Stock.Parent = model
+
+	-- The desk: an old beige computer where parts, upgrades and turrets are ordered
+	local k = Config.Build.Desk
+	local wood = Color3.fromRGB(120, 85, 55)
+	local beige = Color3.fromRGB(214, 206, 184)
+	local desk = o * CFrame.new(k.X, 1, k.Z)
+	local top = makePart("DeskTop", Vector3.new(7, 0.3, 3.2), desk * CFrame.new(0, 3.15, 0), wood, Enum.Material.Wood, model)
+	for _, leg in { Vector3.new(-3.2, 1.5, -1.3), Vector3.new(3.2, 1.5, -1.3), Vector3.new(-3.2, 1.5, 1.3), Vector3.new(3.2, 1.5, 1.3) } do
+		makePart("DeskLeg", Vector3.new(0.3, 3, 0.3), desk * CFrame.new(leg), COLORS.RackFrame, Enum.Material.Metal, model)
+	end
+	decor(makePart("DeskDrawers", Vector3.new(1.8, 2.2, 2.8), desk * CFrame.new(2.3, 1.9, 0), wood, Enum.Material.Wood, model))
+	-- Tower, fat CRT, keyboard and mouse
+	decor(makePart("Tower", Vector3.new(0.9, 2, 2), top.CFrame * CFrame.new(-2.6, 1.15, -0.2), beige, nil, model))
+	decor(makePart("TowerLed", Vector3.new(0.12, 0.12, 0.05), top.CFrame * CFrame.new(-2.6, 1.7, 0.82), COLORS.Online, Enum.Material.Neon, model))
+	decor(makePart("MonitorStand", Vector3.new(1.2, 0.3, 1.2), top.CFrame * CFrame.new(0, 0.3, -0.3), beige, nil, model))
+	local monitor = makePart("Computer", Vector3.new(2.8, 2.3, 2.2), top.CFrame * CFrame.new(0, 1.6, -0.3), beige, nil, model)
+	target(monitor, "Computer", plot.Owner, "")
+	monitor.CanCollide = true
+	local screen = decor(makePart("Screen", Vector3.new(2.3, 1.8, 0.06), monitor.CFrame * CFrame.new(0, 0.05, 1.11), Color3.fromRGB(0, 128, 128), Enum.Material.Neon, model))
+	local face = Instance.new("SurfaceGui")
+	face.Face = Enum.NormalId.Back -- the +Z side, toward the chair
+	face.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	face.PixelsPerStud = 60
+	face.LightInfluence = 0
+	face.Parent = screen
+	local bar = Instance.new("Frame")
+	bar.AnchorPoint = Vector2.new(0, 1)
+	bar.Position = UDim2.fromScale(0, 1)
+	bar.Size = UDim2.new(1, 0, 0, 12)
+	bar.BackgroundColor3 = Color3.fromRGB(192, 192, 192)
+	bar.BorderSizePixel = 0
+	bar.Parent = face
+	for i, color in { Color3.fromRGB(255, 220, 90), Color3.fromRGB(120, 230, 140), Color3.fromRGB(255, 120, 120) } do
+		local icon = Instance.new("Frame")
+		icon.Position = UDim2.fromOffset(10, 8 + (i - 1) * 26)
+		icon.Size = UDim2.fromOffset(18, 18)
+		icon.BackgroundColor3 = color
+		icon.BorderSizePixel = 0
+		icon.Parent = face
+	end
+	decor(makePart("Keyboard", Vector3.new(2.2, 0.15, 0.8), top.CFrame * CFrame.new(0, 0.23, 1.05), beige, nil, model))
+	decor(makePart("Mouse", Vector3.new(0.35, 0.15, 0.5), top.CFrame * CFrame.new(1.7, 0.23, 1.05), beige, nil, model))
+	-- Office chair, pushed back so you can walk up
+	local chair = desk * CFrame.new(-0.4, 0, 3.6) * CFrame.Angles(0, math.rad(20), 0)
+	decor(makePart("ChairSeat", Vector3.new(1.8, 0.3, 1.8), chair * CFrame.new(0, 1.9, 0), COLORS.RackBody, Enum.Material.Fabric, model))
+	decor(makePart("ChairBack", Vector3.new(1.8, 2, 0.3), chair * CFrame.new(0, 3, 0.85), COLORS.RackBody, Enum.Material.Fabric, model))
+	decor(makePart("ChairPost", Vector3.new(0.3, 1.7, 0.3), chair * CFrame.new(0, 0.9, 0), COLORS.RackFrame, Enum.Material.Metal, model))
+	decor(makePart("ChairBase", Vector3.new(1.6, 0.15, 1.6), chair * CFrame.new(0, 0.1, 0), COLORS.RackFrame, Enum.Material.Metal, model))
+	sign(monitor, "COMPUTER", Color3.fromRGB(0, 200, 200), 2.2)
+end
+
+-- The network core grows a unit taller with every upgrade, and its sign shows
+-- how much of its bandwidth is in use.
+function PlotService.RenderCore(plot: Plot, tier: number, load: number, capacity: number)
+	local core = plot.Core
+	if plot.CoreStack:GetAttribute("Tier") ~= tier then
+		plot.CoreStack:SetAttribute("Tier", tier)
+		plot.CoreStack:ClearAllChildren()
+		for i = 1, tier - 1 do
+			local unit = makePart("CoreUnit", Vector3.new(5.4, 2.8, 3.6), core.CFrame * CFrame.new(0, 4.5 + 0.1 + (i - 1) * 3 + 1.4, 0), COLORS.RackBody, Enum.Material.Metal, plot.CoreStack)
+			decor(makePart("Collar", Vector3.new(5.8, 0.2, 4), unit.CFrame * CFrame.new(0, -1.5, 0), COLORS.RackFrame, Enum.Material.Metal, plot.CoreStack))
+			for row = 0, 1 do
+				local led = decor(makePart("Port", Vector3.new(4.2, 0.22, 0.1), unit.CFrame * CFrame.new(0, 0.5 - row * 0.9, 1.85), PATCH_COLORS[(i + row) % #PATCH_COLORS + 1], Enum.Material.Neon, plot.CoreStack))
+				CollectionService:AddTag(led, "BlinkLed")
+			end
+		end
+		plot.CoreSign.StudsOffset = Vector3.new(0, 5.6 + (tier - 1) * 3, 0)
+	end
+	local info = Config.CoreTiers[tier] or Config.CoreTiers[1]
+	local over = load > capacity
+	plot.CoreLabel.Text = `{string.upper(info.Name)}\n{Format.Number(load)}/{Format.Number(capacity)} Gb{if over then "  OVERLOADED" else ""}`
+	plot.CoreLabel.TextColor3 = if over then COLORS.Offline else COLORS.Cable
 end
 
 local function makePad(plot: Plot, slot: string)
@@ -274,6 +356,10 @@ function PlotService.Create(owner: Player): Plot
 		Stock = nil :: any,
 		CorePlug = nil :: any,
 		BreakerPlug = nil :: any,
+		Core = nil :: any,
+		CoreStack = nil :: any,
+		CoreSign = nil :: any,
+		CoreLabel = nil :: any,
 	}
 	buildWarehouse(plot)
 	model.Parent = plotsFolder
