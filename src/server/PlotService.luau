@@ -410,14 +410,17 @@ local function buildElevator(plot: Plot)
 	local brass = Color3.fromRGB(214, 176, 92)
 	local floor = makePart("Floor", Vector3.new(9, 0.4, 8), e * CFrame.new(0, 0.2, 0), dark, Enum.Material.DiamondPlate, model)
 	model.PrimaryPart = floor
-	makePart("Back", Vector3.new(9, 11, 0.5), e * CFrame.new(0, 5.9, 3.75), steel, Enum.Material.Metal, model)
+	-- The side walls run the full depth; the back wall and the header sit
+	-- between them and the roof sits on top, so no two faces share a plane.
+	makePart("Back", Vector3.new(8, 11, 0.5), e * CFrame.new(0, 5.9, 3.75), steel, Enum.Material.Metal, model)
 	for _, x in { -4.25, 4.25 } do
 		makePart("Side", Vector3.new(0.5, 11, 8), e * CFrame.new(x, 5.9, 0), steel, Enum.Material.Metal, model)
-		-- the doors stand open, one to each side
-		decor(makePart("Door", Vector3.new(1.6, 9.6, 0.3), e * CFrame.new(x * 0.8, 5.2, -3.85), brass, Enum.Material.Metal, model))
+		-- the doors stand open, one to each side, tucked behind the door frame
+		local side = math.sign(x)
+		decor(makePart("Door", Vector3.new(1.6, 9.6, 0.3), e * CFrame.new(side * 3.2, 5.2, -3.7), brass, Enum.Material.Metal, model))
 	end
 	makePart("Roof", Vector3.new(9, 0.5, 8), e * CFrame.new(0, 11.65, 0), steel, Enum.Material.Metal, model)
-	decor(makePart("Header", Vector3.new(9, 1.4, 0.5), e * CFrame.new(0, 10.7, -3.75), dark, Enum.Material.Metal, model))
+	decor(makePart("Header", Vector3.new(8, 1.4, 0.5), e * CFrame.new(0, 10.7, -3.75), dark, Enum.Material.Metal, model))
 	decor(makePart("Rail", Vector3.new(8, 0.25, 0.25), e * CFrame.new(0, 3.6, 3.35), brass, Enum.Material.Metal, model))
 	decor(makePart("Carpet", Vector3.new(7.6, 0.06, 7), e * CFrame.new(0, 0.43, 0), Color3.fromRGB(120, 30, 40), Enum.Material.Fabric, model))
 	local lamp = decor(makePart("Lamp", Vector3.new(5, 0.2, 4), e * CFrame.new(0, 11.3, 0), Color3.fromRGB(255, 236, 190), Enum.Material.Neon, model))
@@ -427,7 +430,7 @@ local function buildElevator(plot: Plot)
 	light.Brightness = 1.2
 	light.Parent = lamp
 	-- Floor indicator over the door, and the call panel inside
-	local display = decor(makePart("Display", Vector3.new(2.6, 0.9, 0.1), e * CFrame.new(0, 10.7, -4.02), Color3.fromRGB(20, 20, 24), nil, model))
+	local display = decor(makePart("Display", Vector3.new(2.6, 0.9, 0.1), e * CFrame.new(0, 10.7, -4.06), Color3.fromRGB(20, 20, 24), nil, model))
 	local face = Instance.new("SurfaceGui")
 	face.Face = Enum.NormalId.Front
 	face.CanvasSize = Vector2.new(260, 90)
