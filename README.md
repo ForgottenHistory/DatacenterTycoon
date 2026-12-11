@@ -25,6 +25,16 @@ The desk computer also runs **Upgrades** (gun, armor, carrying capacity, network
 Every working GPU puts traffic on the **network core**. Past the core's capacity GPU income is
 throttled, so the core has to be upgraded as compute grows (`Config.CoreTiers`).
 
+**Power** works the same hands-on way. The breaker cabinet supplies 300 W for free; past that, GPUs
+slow down until you add hamster power (Hamster Mart on the computer):
+
+1. Order a **Hamster Wheel Kit** and a **hamster**, carry the kit to an orange pad beside the breaker.
+2. Hold click to assemble the wheel, then click it with the hamster in hand.
+3. Click the breaker, then the wheel's generator socket, to run the cable.
+
+Six hamster tiers (Dwarf 250 W up to Quantum 400 kW) can be swapped into any wheel; the old hamster
+comes back out into your hands. Numbers are in `Config.Hamsters` and `Config.Power`.
+
 ## Setup
 
 - Tools are managed by [Rokit](https://github.com/rojo-rbx/rokit): run `rokit install`.

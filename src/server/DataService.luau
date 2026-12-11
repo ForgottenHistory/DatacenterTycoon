@@ -17,6 +17,8 @@ export type PlayerData = {
 	Stock: { string }, -- part ids waiting on the delivery pallet (carried parts are saved here too)
 	PackTier: number,
 	CoreTier: number, -- network core level (Config.CoreTiers)
+	Wheels: { [string]: Config.Wheel }, -- hamster wheels, keyed "W1".."W12"
+	GridWatts: number, -- what the breaker supplies before any wheels
 }
 
 local DataService = {}
@@ -44,6 +46,8 @@ local function defaultData(): PlayerData
 		Stock = {},
 		PackTier = 1,
 		CoreTier = 1,
+		Wheels = {},
+		GridWatts = Config.Power.BaseSupply,
 	}
 end
 
@@ -114,6 +118,8 @@ local function reconcile(raw: any): PlayerData
 		Stock = {},
 		PackTier = math.clamp(math.floor(tonumber(raw.PackTier) or 1), 1, #Config.Packs),
 		CoreTier = 1,
+		Wheels = {},
+		GridWatts = Config.Power.BaseSupply,
 	}
 	if type(raw.Stock) == "table" then
 		for _, id in raw.Stock do
@@ -156,6 +162,25 @@ local function reconcile(raw: any): PlayerData
 		-- Saved before cores had tiers: start with one that carries what they already run
 		local _, load = Config.Network(data.Racks, #Config.CoreTiers)
 		data.CoreTier = Config.CoreFor(load)
+	end
+	if type(raw.Wheels) == "table" then
+		for key, wheel in raw.Wheels do
+			if Config.WheelIndex(key) and type(wheel) == "table" then
+				local clean = Config.NewWheel()
+				clean.Built = wheel.Built == true
+				clean.Progress = math.clamp(math.floor(tonumber(wheel.Progress) or 0), 0, Config.Power.AssembleSteps - 1)
+				if clean.Built then
+					clean.Hamster = if Config.GetHamster(wheel.Hamster) then wheel.Hamster else nil
+					clean.Cable = if wheel.Cable == 2 then 2 else 0
+				end
+				data.Wheels[key] = clean
+			end
+		end
+		data.GridWatts = math.max(tonumber(raw.GridWatts) or 0, Config.Power.BaseSupply)
+	else
+		-- Saved before power was limited: the breaker keeps supplying what they already draw
+		local draw = Config.Grid(data.Racks, {}, 0)
+		data.GridWatts = math.max(draw, Config.Power.BaseSupply)
 	end
 	return data
 end

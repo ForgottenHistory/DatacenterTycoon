@@ -412,17 +412,23 @@ function Computer.Init(deps: Deps)
 	end
 
 	-- Parts Shop and Turrets: both order crates to the pallet
-	local function orderWindow(id: string, title: string, wantTurrets: boolean, footer: string)
+	local POWER_KINDS = { Wheel = true, Hamster = true }
+	local function orderWindow(id: string, title: string, group: string, footer: string)
+		local wantTurrets = group == "Turret"
 		local w = window(id, title, footer)
 		local rows: { { Part: any, Row: Row } } = {}
 		local n = 0
 		for _, part in Config.Parts do
-			if (part.Kind == "Turret") == wantTurrets then
+			local partGroup = if part.Kind == "Turret" then "Turret" elseif POWER_KINDS[part.Kind] then "Power" else "Parts"
+			if partGroup == group then
 				n += 1
 				local r = row(w, n, part.Color, "Order")
 				r.Name.Text = part.Name
 				local turret = if wantTurrets then Config.GetTurret(part.Id) else nil
-				r.Detail.Text = if turret then `{part.Spec}  ({turret.Damage} dmg, {turret.FireRate}/s, range {turret.Range})` else part.Spec
+				r.Detail.Text = if turret
+					then `{part.Spec}  ({turret.Damage} dmg, {turret.FireRate}/s, range {turret.Range})`
+					elseif part.Kind == "Hamster" then `Generates {Format.Watts(part.Capacity or 0)} in a wheel`
+					else part.Spec
 				r.Button.Activated:Connect(function()
 					call("Order", part.Id, "Drop")
 				end)
@@ -431,17 +437,22 @@ function Computer.Init(deps: Deps)
 		end
 		w.Refresh = function()
 			for _, item in rows do
-				local cost = if item.Part.Kind == "Rack" then attr("RackCost", 0) else item.Part.Cost
+				local cost = if item.Part.Kind == "Rack" then attr("RackCost", 0) elseif item.Part.Kind == "Wheel" then attr("WheelCost", 0) else item.Part.Cost
 				priceRow(item.Row, cost)
 			end
 			local extra = if wantTurrets then `   Turrets placed: {attr("TurretCount", 0)}/{Config.Defense.MaxTurrets}` else ""
+			if group == "Power" then
+				local draw, supply = attr("PowerDraw", 0), attr("PowerSupply", 0)
+				extra = `   Power: {Format.Watts(draw)} of {Format.Watts(supply)}{if draw > supply then "  SHORT" else ""}`
+			end
 			if w.Status.TextColor3 == DARK then
 				w.Status.Text = `{footer}   Pallet: {attr("StockCount", 0)}/{Config.Build.StockMax} crates{extra}`
 			end
 		end
 	end
-	orderWindow("Shop", "Parts Shop", false, "Orders land on the delivery pallet.")
-	orderWindow("Turrets", "Turret Depot", true, "Carry the crate out and click the floor to deploy.")
+	orderWindow("Shop", "Parts Shop", "Parts", "Orders land on the delivery pallet.")
+	orderWindow("Turrets", "Turret Depot", "Turret", "Carry the crate out and click the floor to deploy.")
+	orderWindow("Hamsters", "Hamster Mart", "Power", "Wheel + hamster + cable = power.")
 
 	-- Upgrades: gun, armour, pack and the network core
 	do
@@ -501,6 +512,7 @@ function Computer.Init(deps: Deps)
 		{ Id = "Shop", Name = "Parts Shop", Glyph = "$", Color = Color3.fromRGB(255, 220, 90) },
 		{ Id = "Upgrades", Name = "Upgrades", Glyph = "^", Color = Color3.fromRGB(120, 230, 140) },
 		{ Id = "Turrets", Name = "Turret Depot", Glyph = "+", Color = Color3.fromRGB(255, 120, 120) },
+		{ Id = "Hamsters", Name = "Hamster Mart", Glyph = "@", Color = Color3.fromRGB(255, 170, 80) },
 	}
 	for i, program in programs do
 		local icon = make("TextButton", {

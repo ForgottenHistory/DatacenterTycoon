@@ -77,11 +77,11 @@ end
 export type Part = {
 	Id: string,
 	Name: string,
-	Kind: string, -- "Rack", "Psu", "Switch", "Gpu" or "Turret"
+	Kind: string, -- "Rack", "Psu", "Switch", "Gpu", "Turret", "Wheel" or "Hamster"
 	Cost: number, -- the rack kit's real price grows with every rack (NextRackCost)
 	Color: Color3,
 	Spec: string, -- short line for the catalog
-	Capacity: number?, -- PSU: watts it can deliver
+	Capacity: number?, -- PSU: watts it can deliver. Hamster: watts it generates
 	Watts: number?, -- GPU: watts it draws
 }
 
@@ -188,6 +188,110 @@ Config.Build = {
 	Desk = Vector3.new(14, 0, 8),
 	DeskReach = 16, -- the computer only takes orders while you're standing at it
 }
+
+-- ── Hamster power ────────────────────────────────────────────────────────
+-- The breaker cabinet only supplies a trickle on its own. More power comes
+-- from hamster wheels: set a wheel kit down on a wheel pad, assemble it, put a
+-- hamster in, and run a cable from the breaker to the wheel's generator.
+
+export type Hamster = { Id: string, Name: string, Tier: number, Cost: number, Watts: number, Color: Color3, Spin: number }
+Config.Hamsters = {
+	{ Id = "Ham1", Name = "Dwarf Hamster", Tier = 1, Cost = 45, Watts = 250, Color = Color3.fromRGB(226, 196, 150), Spin = 1.2 },
+	{ Id = "Ham2", Name = "Syrian Hamster", Tier = 2, Cost = 350, Watts = 900, Color = Color3.fromRGB(232, 150, 60), Spin = 1.8 },
+	{ Id = "Ham3", Name = "Gym Hamster", Tier = 3, Cost = 3000, Watts = 3500, Color = Color3.fromRGB(140, 90, 60), Spin = 2.6 },
+	{ Id = "Ham4", Name = "Cyber Hamster", Tier = 4, Cost = 28000, Watts = 15000, Color = Color3.fromRGB(150, 160, 175), Spin = 3.6 },
+	{ Id = "Ham5", Name = "Nuclear Hamster", Tier = 5, Cost = 300000, Watts = 70000, Color = Color3.fromRGB(120, 255, 90), Spin = 5 },
+	{ Id = "Ham6", Name = "Quantum Hamster", Tier = 6, Cost = 4000000, Watts = 400000, Color = Color3.fromRGB(190, 110, 255), Spin = 7 },
+} :: { Hamster }
+
+local hamstersById: { [string]: Hamster } = {}
+for _, hamster in Config.Hamsters do
+	hamstersById[hamster.Id] = hamster
+end
+
+function Config.GetHamster(id: any): Hamster?
+	if type(id) ~= "string" then
+		return nil
+	end
+	return hamstersById[id]
+end
+
+Config.Power = {
+	BaseSupply = 300, -- watts the breaker gives you for free
+	MaxWheels = 12,
+	Columns = 4,
+	WheelCost = 60,
+	WheelGrowth = 1.5,
+	AssembleSteps = 3,
+	CablePerStud = 0.5,
+}
+
+export type Wheel = {
+	Built: boolean,
+	Progress: number,
+	Hamster: string?, -- hamster id running in it
+	Cable: number, -- 0 = not connected, 2 = cabled to the breaker
+}
+
+function Config.NewWheel(): Wheel
+	return { Built = false, Progress = 0, Hamster = nil, Cable = 0 }
+end
+
+function Config.NextWheelCost(owned: number): number
+	return math.floor(Config.Power.WheelCost * Config.Power.WheelGrowth ^ math.max(owned, 0))
+end
+
+-- Wheel keys are "W1".."W12"
+function Config.WheelIndex(key: any): number?
+	local n = if type(key) == "string" then tonumber(string.match(key, "^W(%d+)$")) else nil
+	return if n and n >= 1 and n <= Config.Power.MaxWheels then n else nil
+end
+
+-- Plot-local (x, z) of a wheel pad: rows to the right of the breaker cabinet
+function Config.WheelPosition(index: number): (number, number)
+	local col = (index - 1) % Config.Power.Columns
+	local row = (index - 1) // Config.Power.Columns
+	return 25 + col * 9, -6 + row * 9
+end
+
+-- How many wheel pads are painted: every used row plus room for the next wheel
+function Config.WheelPadCount(wheels: { [string]: any }): number
+	local furthest = 0
+	for key in wheels do
+		furthest = math.max(furthest, Config.WheelIndex(key) or 0)
+	end
+	local columns = Config.Power.Columns
+	return math.min(math.ceil((furthest + 1) / columns) * columns, Config.Power.MaxWheels)
+end
+
+-- Floor run from a wheel's generator back to the side of the breaker
+function Config.WheelCableRoute(index: number): { Vector3 }
+	local x, z = Config.WheelPosition(index)
+	local row = (index - 1) // Config.Power.Columns
+	local lane = 20 + row * 0.3
+	local b = Config.Build.Breaker
+	local y = 1.12
+	return {
+		Vector3.new(x + 2.1, y, z + 2.6),
+		Vector3.new(lane, y, z + 2.6),
+		Vector3.new(lane, y, b.Z + row * 0.3),
+		Vector3.new(b.X + 2.1, y, b.Z + row * 0.3),
+	}
+end
+
+function Config.WheelCableCost(index: number): number
+	local route = Config.WheelCableRoute(index)
+	local length = 4
+	for i = 2, #route do
+		length += (route[i] - route[i - 1]).Magnitude
+	end
+	return math.ceil(length * Config.Power.CablePerStud)
+end
+
+function Config.WheelWatts(wheel: Wheel): number
+	local hamster = if wheel.Built and wheel.Cable == 2 then hamstersById[wheel.Hamster or ""] else nil
+	return if hamster then hamster.Watts else 0
+end
 
 -- The network core carries every GPU's traffic. Each GPU needs as much
 -- bandwidth as it earns per second; past the core's capacity, GPU income is
@@ -454,7 +558,19 @@ for _, t in Config.TurretTypes do
 	turretsById[t.Id] = t
 end
 
--- Turrets ship in crates like everything else: order one, carry it out, set it down.
+-- Hamster wheels and the hamsters that run in them ship in crates.
+do
+	local kit: Part = { Id = "WheelKit", Name = "Hamster Wheel Kit", Kind = "Wheel", Cost = 0, Color = Color3.fromRGB(255, 140, 40), Spec = "Flat-pack wheel and generator. Needs a hamster." }
+	table.insert(Config.Parts, kit)
+	partsById[kit.Id] = kit
+	for _, hamster in Config.Hamsters do
+		local part: Part = { Id = hamster.Id, Name = hamster.Name, Kind = "Hamster", Cost = hamster.Cost, Color = hamster.Color, Capacity = hamster.Watts, Spec = "" }
+		table.insert(Config.Parts, part)
+		partsById[part.Id] = part
+	end
+end
+
+-- Turrets ship in crates too: order one, carry it out, set it down.
 for _, t in Config.TurretTypes do
 	local part: Part = { Id = t.Id, Name = t.Name, Kind = "Turret", Cost = t.Cost, Color = t.Color, Spec = t.Hint }
 	table.insert(Config.Parts, part)
@@ -526,6 +642,13 @@ function Config.TurretBlocked(x: number, z: number, footprint: number, padCount:
 	if overlaps(x, z, half, half, 0, -6, 4.5, 3.5) or overlaps(x, z, half, half, 0, 14, 4, 4) then
 		return "Spot is taken"
 	end
+	-- Hamster wheel pads
+	for i = 1, Config.Power.MaxWheels do
+		local wx, wz = Config.WheelPosition(i)
+		if overlaps(x, z, half, half, wx, wz + 0.5, 3.6, 3.2) then
+			return "Blocks a hamster wheel spot"
+		end
+	end
 	-- Delivery pallet, breaker cabinet and the desk
 	local depot, breaker, desk = Config.Build.Depot, Config.Build.Breaker, Config.Build.Desk
 	if
@@ -592,6 +715,47 @@ function Config.Network(racks: { [string]: Rack }, coreTier: number): (number, n
 	end
 	local carried = math.min(load, core.Capacity)
 	return math.floor(base + carried), load, core.Capacity
+end
+
+-- Power the online racks draw, and what the breaker can supply
+function Config.Grid(racks: { [string]: Rack }, wheels: { [string]: Wheel }, baseSupply: number): (number, number)
+	local draw = 0
+	for _, rack in racks do
+		local status = Config.RackStatus(rack)
+		if status.Online then
+			draw += status.Watts
+		end
+	end
+	local supply = baseSupply
+	for _, wheel in wheels do
+		supply += Config.WheelWatts(wheel)
+	end
+	return draw, supply
+end
+
+export type Economy = { Income: number, Load: number, Capacity: number, Draw: number, Supply: number }
+
+-- Everything at once: a short power supply slows every GPU down, and what's
+-- left still has to fit through the network core.
+function Config.Economy(racks: { [string]: Rack }, coreTier: number, wheels: { [string]: Wheel }, baseSupply: number): Economy
+	local core = Config.CoreTiers[coreTier] or Config.CoreTiers[1]
+	local draw, supply = Config.Grid(racks, wheels, baseSupply)
+	local base, load = 0, 0
+	for _, rack in racks do
+		local income = Config.RackStatus(rack).Income
+		if income > 0 then
+			base += Config.Rack.BaseIncome
+			load += income - Config.Rack.BaseIncome
+		end
+	end
+	local powered = if draw > supply then load * supply / draw else load
+	return {
+		Income = math.floor(base + math.min(powered, core.Capacity)),
+		Load = load,
+		Capacity = core.Capacity,
+		Draw = draw,
+		Supply = supply,
+	}
 end
 
 -- Smallest core that carries this much traffic (for saves from before cores had tiers)

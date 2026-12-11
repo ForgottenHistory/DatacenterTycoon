@@ -350,14 +350,18 @@ local function updateCash()
 	local cash = (player:GetAttribute("Cash") :: number?) or 0
 	local income = (player:GetAttribute("Income") :: number?) or 0
 	cashLabel.Text = Format.Money(cash)
-	local throttled = ((player:GetAttribute("NetLoad") :: number?) or 0) > ((player:GetAttribute("NetCapacity") :: number?) or 0)
-	incomeLabel.Text = `+{Format.Money(income)}/s` .. (if throttled then "  (network full)" else "")
+	local netFull = ((player:GetAttribute("NetLoad") :: number?) or 0) > ((player:GetAttribute("NetCapacity") :: number?) or 0)
+	local powerShort = ((player:GetAttribute("PowerDraw") :: number?) or 0) > ((player:GetAttribute("PowerSupply") :: number?) or 0)
+	local throttled = netFull or powerShort
+	incomeLabel.Text = `+{Format.Money(income)}/s` .. (if powerShort then "  (low power)" elseif netFull then "  (network full)" else "")
 	incomeLabel.TextColor3 = if throttled then Color3.fromRGB(255, 170, 40) else Color3.fromRGB(80, 230, 120)
 	updateButtons()
 end
 player:GetAttributeChangedSignal("Cash"):Connect(updateCash)
 player:GetAttributeChangedSignal("Income"):Connect(updateCash)
 player:GetAttributeChangedSignal("NetLoad"):Connect(updateCash)
+player:GetAttributeChangedSignal("PowerDraw"):Connect(updateCash)
+player:GetAttributeChangedSignal("PowerSupply"):Connect(updateCash)
 player:GetAttributeChangedSignal("NetCapacity"):Connect(updateCash)
 player:GetAttributeChangedSignal("WeaponTier"):Connect(updateCash)
 
@@ -446,7 +450,7 @@ type Act = {
 }
 
 local GOOD = Color3.fromRGB(110, 255, 140)
-local KIND_NAMES = { Psu = "PSU", Switch = "Network Switch", Gpu = "GPU", Rack = "Rack Kit", Turret = "turret" }
+local KIND_NAMES = { Psu = "PSU", Switch = "Network Switch", Gpu = "GPU", Rack = "Rack Kit", Turret = "turret", Wheel = "Hamster Wheel Kit", Hamster = "hamster" }
 
 local function handsMode(): boolean
 	return currentTool == nil or currentTool.Id == "Remove"
@@ -497,8 +501,24 @@ local function resolve(inst: Instance): Act
 			return { Key = "Port|" .. slot, Text = "Click to put the cable back", Mode = "click", Action = "Port", A = slot, B = "" }
 		end
 		local rackSlot = tonumber(string.match(cableFrom, "^(%d+)|"))
-		local cost = if rackSlot then Config.CableCost(wants, rackSlot) else 0
+		local wheelIndex = Config.WheelIndex(string.match(cableFrom, "^(W%d+)|"))
+		local cost = if rackSlot then Config.CableCost(wants, rackSlot) elseif wheelIndex then Config.WheelCableCost(wheelIndex) else 0
 		return { Key = "Port|" .. slot, Text = `Click to connect the {name} cable  ({Format.Money(cost)})`, Mode = "click", Action = "Port", A = slot, B = "" }
+	end
+
+	if kind == "WheelPort" then
+		local key = `Port|{slot}|Out`
+		if inst:GetAttribute("State") == 2 then
+			return info("Wheel connected to the breaker")
+		elseif cable == "" then
+			return { Key = key, Text = "Click to pull a power cable from here (then click the breaker cabinet)", Mode = "click", Action = "Port", A = slot, B = "Out" }
+		elseif cable ~= "Power" then
+			return info("The generator takes a power cable")
+		elseif cableFrom == `{slot}|Out` then
+			return { Key = key, Text = "Click to put the cable back", Mode = "click", Action = "Port", A = slot, B = "Out" }
+		end
+		local cost = Config.WheelCableCost(Config.WheelIndex(slot) or 1)
+		return { Key = key, Text = `Click to plug in the power cable  ({Format.Money(cost)})`, Mode = "click", Action = "Port", A = slot, B = "Out" }
 	end
 
 	if kind == "Port" then
@@ -541,6 +561,32 @@ local function resolve(inst: Instance): Act
 
 	if kind == "Computer" then
 		return { Key = "Computer", Text = "Click to use the computer  (parts, upgrades, turrets)", Mode = "click", Action = "OpenComputer", A = "", B = "" }
+	end
+
+	if kind == "WheelPad" then
+		if carriedOfKind("Wheel") then
+			return { Key = "PlaceWheel|" .. slot, Text = "Click to set the Hamster Wheel Kit down here", Mode = "click", Action = "PlaceWheel", A = slot, B = "" }
+		end
+		return info("Hamster wheel spot. Order a wheel kit at the computer (Hamster Mart) and carry it here.")
+	elseif kind == "Wheel" then
+		if inst:GetAttribute("Built") == false then
+			local step = ((inst:GetAttribute("Progress") :: number?) or 0) + 1
+			return { Key = "AssembleWheel|" .. slot .. "|", Text = `Hold to assemble the wheel  (step {step}/{Config.Power.AssembleSteps})`, Mode = "hold", Action = "AssembleWheel", A = slot, B = "", Duration = Config.Build.AssembleStepTime }
+		end
+		local running = Config.GetHamster(inst:GetAttribute("Hamster"))
+		local have = carriedOfKind("Hamster")
+		if removing then
+			if running then
+				return { Key = "TakeHamster|" .. slot, Text = `Click to take the {running.Name} out`, Mode = "click", Action = "TakeHamster", A = slot, B = "" }
+			end
+			return info("No hamster in this wheel")
+		elseif have and (not running or running.Id ~= have.Id) then
+			local text = if running then `Click to swap in the {have.Name}  (the {running.Name} comes out)` else `Click to put the {have.Name} in the wheel`
+			return { Key = "PutHamster|" .. slot, Text = text, Mode = "click", Action = "PutHamster", A = slot, B = "" }
+		elseif not running then
+			return info("Empty wheel. Order a hamster at the computer (Hamster Mart) and carry it here.")
+		end
+		return info(`{running.Name}  ·  {Format.Watts(running.Watts)}` .. (if inst:GetAttribute("Cable") == 2 then "" else "  ·  not connected to the breaker"))
 	end
 
 	if kind == "Crate" then
@@ -674,7 +720,7 @@ holdRemote.OnClientEvent:Connect(function(key: string, again: boolean, message: 
 	end
 	if ok then
 		local action = string.split(key, "|")[1]
-		if action == "Assemble" then
+		if action == "Assemble" or action == "AssembleWheel" then
 			Sfx.Play("Assemble")
 			if not again then
 				Sfx.Play("Seat") -- last step: the frame locks together
@@ -735,8 +781,12 @@ local function handsClick(ray: Ray)
 			local action = act.Action
 			if action == "Port" then
 				Sfx.Play(if message then "Plug" else "Grab") -- a message means the far end just went in
-			elseif action == "Insert" or action == "PlaceKit" then
+			elseif action == "Insert" or action == "PlaceKit" or action == "PlaceWheel" then
 				Sfx.Play("Slot")
+			elseif action == "PutHamster" then
+				Sfx.Play("Seat")
+			elseif action == "TakeHamster" then
+				Sfx.Play("Pick")
 			elseif action == "PickUp" then
 				Sfx.Play("Pick")
 			else

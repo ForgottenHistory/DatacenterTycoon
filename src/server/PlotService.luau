@@ -25,6 +25,10 @@ export type Plot = {
 	CoreStack: Folder, -- extra units stacked on the core as it's upgraded
 	CoreSign: BillboardGui,
 	CoreLabel: TextLabel,
+	BreakerSide: Attachment, -- where hamster wheel cables come in
+	BreakerLabel: TextLabel,
+	WheelPads: { [string]: BasePart },
+	Wheels: { [string]: Model },
 }
 
 local PlotService = {}
@@ -190,7 +194,11 @@ local function buildWarehouse(plot: Plot)
 	decor(makePart("Meter", Vector3.new(1.6, 1, 0.08), breaker.CFrame * CFrame.new(-0.7, 0.8, 1.28), COLORS.Online, Enum.Material.Neon, model))
 	decor(makePart("Outlets", Vector3.new(2.4, 0.6, 0.1), breaker.CFrame * CFrame.new(0, -2.5, -1.3), COLORS.Power, Enum.Material.Neon, model))
 	plot.BreakerPlug = plug(breaker, CFrame.new(0, -2.5, -1.3) * OUT_BACK)
-	sign(breaker, "POWER", COLORS.Power, 4.4)
+	decor(makePart("Inlets", Vector3.new(0.1, 0.6, 1.6), breaker.CFrame * CFrame.new(2.02, -2.5, 0), COLORS.Power, Enum.Material.Neon, model))
+	plot.BreakerSide = plug(breaker, CFrame.new(2.05, -2.5, 0))
+	local breakerSign, breakerLabel = sign(breaker, "POWER", COLORS.Power, 4.6)
+	breakerSign.Size = UDim2.fromOffset(230, 44)
+	plot.BreakerLabel = breakerLabel
 
 	-- Delivery pallet: everything you order lands here
 	local d = Config.Build.Depot
@@ -360,6 +368,10 @@ function PlotService.Create(owner: Player): Plot
 		CoreStack = nil :: any,
 		CoreSign = nil :: any,
 		CoreLabel = nil :: any,
+		BreakerSide = nil :: any,
+		BreakerLabel = nil :: any,
+		WheelPads = {},
+		Wheels = {},
 	}
 	buildWarehouse(plot)
 	model.Parent = plotsFolder
@@ -381,6 +393,49 @@ end
 -- ── Crates ───────────────────────────────────────────────────────────────
 
 -- A boxed part, as it sits on the pallet or rides on your back.
+-- A hamster, nose toward +X, standing on `cf`. Higher tiers look the part.
+local PINK = Color3.fromRGB(255, 170, 180)
+local function makeHamster(hamster: Config.Hamster, cf: CFrame, parent: Instance): Model
+	local model = Instance.new("Model")
+	model.Name = "Hamster"
+	local material = if hamster.Tier >= 5 then Enum.Material.Neon elseif hamster.Tier == 4 then Enum.Material.Metal else Enum.Material.SmoothPlastic
+	local function ball(name: string, size: number, at: Vector3, color: Color3, mat: Enum.Material?): Part
+		local part = makePart(name, Vector3.one * size, cf * CFrame.new(at), color, mat or material, model)
+		part.Shape = Enum.PartType.Ball
+		decor(part)
+		return part
+	end
+	local body = ball("Body", 1.15, Vector3.new(0, 0.58, 0), hamster.Color)
+	model.PrimaryPart = body
+	ball("Head", 0.8, Vector3.new(0.55, 0.86, 0), hamster.Color)
+	ball("Tail", 0.22, Vector3.new(-0.6, 0.5, 0), hamster.Color)
+	ball("Nose", 0.15, Vector3.new(0.95, 0.84, 0), PINK, Enum.Material.SmoothPlastic)
+	local eye = if hamster.Tier >= 4 then Color3.fromRGB(80, 255, 255) else Color3.fromRGB(15, 15, 18)
+	for _, side in { -1, 1 } do
+		ball("Ear", 0.3, Vector3.new(0.5, 1.27, side * 0.27), PINK, Enum.Material.SmoothPlastic)
+		ball("Eye", 0.13, Vector3.new(0.84, 0.99, side * 0.21), eye, if hamster.Tier >= 4 then Enum.Material.Neon else Enum.Material.SmoothPlastic)
+		ball("Foot", 0.26, Vector3.new(0.2, 0.13, side * 0.3), PINK, Enum.Material.SmoothPlastic)
+	end
+	if hamster.Tier == 3 then
+		decor(makePart("Headband", Vector3.new(0.5, 0.14, 0.84), cf * CFrame.new(0.5, 1.12, 0), Color3.fromRGB(230, 40, 40), nil, model))
+	elseif hamster.Tier == 4 then
+		decor(makePart("Antenna", Vector3.new(0.06, 0.6, 0.06), cf * CFrame.new(0.3, 1.5, 0), Color3.fromRGB(60, 62, 70), Enum.Material.Metal, model))
+		ball("Beacon", 0.16, Vector3.new(0.3, 1.82, 0), Color3.fromRGB(255, 60, 60), Enum.Material.Neon)
+	elseif hamster.Tier >= 5 then
+		local light = Instance.new("PointLight")
+		light.Color = hamster.Color
+		light.Range = if hamster.Tier == 6 then 14 else 10
+		light.Brightness = 1.5
+		light.Parent = body
+		if hamster.Tier == 6 then
+			local halo = ball("Halo", 1.7, Vector3.new(0.15, 0.7, 0), hamster.Color, Enum.Material.ForceField)
+			halo.Transparency = 0.3
+		end
+	end
+	model.Parent = parent
+	return model
+end
+
 local function makeCrate(partId: string): Model
 	local part = Config.GetPart(partId)
 	local model = Instance.new("Model")
@@ -407,6 +462,12 @@ local function makeCrate(partId: string): Model
 	label.Text = if part then part.Name else partId
 	label.Rotation = 90 -- reads the right way up from the spawn side of the pallet
 	label.Parent = gui
+	local hamster = Config.GetHamster(partId)
+	if hamster then
+		-- Hamsters travel in an open box, peeking over the edge
+		local pet = makeHamster(hamster, CFrame.new(0, size.Y / 2 - 0.35, 0) * CFrame.Angles(0, -math.pi / 2, 0), model)
+		pet:ScaleTo(0.8)
+	end
 	return model
 end
 
@@ -491,7 +552,7 @@ local function beam(a0: Attachment, a1: Attachment, color: Color3, width: number
 end
 PlotService.Beam = beam
 
-local function billboard(adornee: BasePart, text: string, color: Color3)
+local function billboard(adornee: BasePart, text: string, color: Color3): BillboardGui
 	local gui = Instance.new("BillboardGui")
 	gui.Size = UDim2.fromOffset(170, 28)
 	gui.StudsOffset = Vector3.new(0, 5.5, 0)
@@ -507,6 +568,7 @@ local function billboard(adornee: BasePart, text: string, color: Color3)
 	label.Text = text
 	label.TextColor3 = color
 	label.Parent = gui
+	return gui
 end
 
 -- A flat-pack kit that grows into a frame as you assemble it
@@ -750,6 +812,192 @@ function PlotService.RenderRack(plot: Plot, slot: string, rack: Config.Rack)
 	plot.Racks[slot] = model
 end
 
+-- ── Hamster wheels ───────────────────────────────────────────────────────
+
+local WHEEL_RADIUS = 2.4
+local WHEEL_AXLE_Y = 3.25
+local WHEEL_METAL = Color3.fromRGB(190, 195, 205)
+
+local function makeWheelPad(plot: Plot, key: string)
+	local x, z = Config.WheelPosition(Config.WheelIndex(key) :: number)
+	local cf = plot.Origin * CFrame.new(x, 1.02, z)
+	local pad = makePart("WheelPad" .. key, Vector3.new(6, 0.05, 4), cf, COLORS.Power, Enum.Material.SmoothPlastic, plot.Model)
+	pad.Transparency = 0.92
+	pad.CanCollide = false
+	pad.CastShadow = false
+	pad:SetAttribute("Kind", "WheelPad")
+	pad:SetAttribute("Owner", plot.Owner.UserId)
+	pad:SetAttribute("Slot", key)
+	for _, line in
+		{
+			{ Vector3.new(6, 0.06, 0.25), CFrame.new(0, 0, -2) },
+			{ Vector3.new(6, 0.06, 0.25), CFrame.new(0, 0, 2) },
+			{ Vector3.new(0.25, 0.06, 4), CFrame.new(-3, 0, 0) },
+			{ Vector3.new(0.25, 0.06, 4), CFrame.new(3, 0, 0) },
+		}
+	do
+		decor(makePart("Outline", line[1], cf * line[2], COLORS.Power, Enum.Material.SmoothPlastic, pad))
+	end
+	plot.WheelPads[key] = pad
+end
+
+function PlotService.RefreshWheelPads(plot: Plot, wheels: { [string]: any })
+	for i = 1, Config.WheelPadCount(wheels) do
+		local key = "W" .. i
+		if not plot.WheelPads[key] then
+			makeWheelPad(plot, key)
+		end
+		if wheels[key] then
+			hidePad(plot.WheelPads[key])
+		end
+	end
+end
+
+-- The breaker's sign shows how much of the supply is in use
+function PlotService.RenderPower(plot: Plot, draw: number, supply: number)
+	local over = draw > supply
+	plot.BreakerLabel.Text = `POWER\n{Format.Watts(draw)} / {Format.Watts(supply)}{if over then "  SHORT" else ""}`
+	plot.BreakerLabel.TextColor3 = if over then COLORS.Offline else COLORS.Power
+end
+
+local function renderWheelRun(plot: Plot, model: Model, index: number, port: Attachment)
+	local route = Config.WheelCableRoute(index)
+	local thickness = 0.2
+	local first: BasePart? = nil
+	for i = 2, #route do
+		local a = (plot.Origin * CFrame.new(route[i - 1])).Position
+		local b = (plot.Origin * CFrame.new(route[i])).Position
+		local seg = decor(makePart("Cable", Vector3.new(thickness, thickness, (b - a).Magnitude + thickness), CFrame.lookAt((a + b) / 2, b), COLORS.Power, nil, model))
+		first = first or seg
+	end
+	-- Riser into the side of the breaker
+	local last = (plot.Origin * CFrame.new(route[#route])).Position
+	local inlet = plot.BreakerSide.WorldPosition
+	local top = Vector3.new(last.X, inlet.Y, last.Z)
+	decor(makePart("Cable", Vector3.new(thickness, (top - last).Magnitude + thickness, thickness), CFrame.new((top + last) / 2), COLORS.Power, nil, model))
+	if first then
+		local floorEnd = Instance.new("Attachment")
+		floorEnd.Name = "FloorEnd"
+		floorEnd.Parent = first
+		floorEnd.WorldCFrame = CFrame.new((plot.Origin * CFrame.new(route[1])).Position) * CFrame.Angles(0, 0, -math.pi / 2)
+		beam(port, floorEnd, COLORS.Power, thickness, 0.8, 0.8, first)
+	end
+end
+
+function PlotService.RenderWheel(plot: Plot, key: string, wheel: Config.Wheel)
+	local index = Config.WheelIndex(key) :: number
+	local existing = plot.Wheels[key]
+	if existing then
+		existing:Destroy()
+	end
+	if not plot.WheelPads[key] then
+		makeWheelPad(plot, key)
+	end
+	hidePad(plot.WheelPads[key])
+
+	local hamster = Config.GetHamster(wheel.Hamster)
+	local owner = plot.Owner
+	local model = Instance.new("Model")
+	model.Name = "Wheel_" .. key
+	model:SetAttribute("Kind", "Wheel")
+	model:SetAttribute("Owner", owner.UserId)
+	model:SetAttribute("Slot", key)
+	model:SetAttribute("Built", wheel.Built)
+	model:SetAttribute("Progress", wheel.Progress)
+	model:SetAttribute("Hamster", wheel.Hamster or "")
+	model:SetAttribute("Cable", wheel.Cable)
+
+	local x, z = Config.WheelPosition(index)
+	local base = plot.Origin * CFrame.new(x, 1, z)
+	local centre = base * CFrame.new(0, WHEEL_AXLE_Y, 0)
+	local hit = makePart("Body", Vector3.new(5.4, 6, 2.4), base * CFrame.new(0, 3, 0), COLORS.RackBody, nil, model)
+	hit.Transparency = 1
+	hit.CanTouch = false
+	hit.CastShadow = false
+	hit.CanCollide = wheel.Built
+	model.PrimaryPart = hit
+
+	local steps = Config.Power.AssembleSteps
+	if not wheel.Built then
+		makePart("Box", Vector3.new(4.6, 0.5, 2.6), base * CFrame.new(0, 0.25 + (if wheel.Progress >= 1 then 0.3 else 0), 0), COLORS.Cardboard, Enum.Material.Cardboard, model).CanQuery = false
+	end
+	if wheel.Built or wheel.Progress >= 1 then
+		decor(makePart("Base", Vector3.new(5.6, 0.3, 3), base * CFrame.new(0, 0.15, 0), COLORS.RackFrame, Enum.Material.Metal, model))
+	end
+	if wheel.Built or wheel.Progress >= 2 then
+		for _, sz in { -1.15, 1.15 } do
+			for _, sx in { -1.7, 1.7 } do
+				local foot = (base * CFrame.new(sx, 0.3, sz)).Position
+				local top = (centre * CFrame.new(0, 0, sz)).Position
+				decor(makePart("Leg", Vector3.new(0.25, 0.25, (top - foot).Magnitude), CFrame.lookAt((foot + top) / 2, top), COLORS.RackFrame, Enum.Material.Metal, model))
+			end
+		end
+		local axle = decor(makePart("Axle", Vector3.new(2.7, 0.35, 0.35), centre * CFrame.Angles(0, math.pi / 2, 0), COLORS.RackBody, Enum.Material.Metal, model))
+		axle.Shape = Enum.PartType.Cylinder
+	end
+	if not wheel.Built then
+		billboard(hit, `HOLD TO ASSEMBLE {wheel.Progress}/{steps}`, COLORS.PadLine).StudsOffset = Vector3.new(0, 3.4, 0)
+		model.Parent = plot.Model
+		plot.Wheels[key] = model
+		return
+	end
+
+	-- The part that spins (client/WheelAnimator turns it)
+	local spinner = Instance.new("Model")
+	spinner.Name = "Spinner"
+	local hub = decor(makePart("Hub", Vector3.new(0.6, 0.6, 0.6), centre * CFrame.new(0, 0, -0.85), COLORS.Power, Enum.Material.Metal, spinner))
+	spinner.PrimaryPart = hub
+	local slats = 18
+	local chord = 2 * math.pi * WHEEL_RADIUS / slats + 0.05
+	for i = 0, slats - 1 do
+		local angle = i / slats * 2 * math.pi
+		local color = if i % 3 == 0 then COLORS.Power else WHEEL_METAL
+		decor(makePart("Slat", Vector3.new(chord, 0.22, 1.8), centre * CFrame.Angles(0, 0, angle) * CFrame.new(WHEEL_RADIUS, 0, 0) * CFrame.Angles(0, 0, math.pi / 2), color, Enum.Material.Metal, spinner))
+	end
+	for i = 0, 2 do
+		decor(makePart("Spoke", Vector3.new(WHEEL_RADIUS * 2, 0.2, 0.12), centre * CFrame.new(0, 0, -0.85) * CFrame.Angles(0, 0, i * math.pi / 3), WHEEL_METAL, Enum.Material.Metal, spinner))
+	end
+	spinner.WorldPivot = centre
+	spinner:SetAttribute("Spin", if hamster then hamster.Spin else 0)
+	spinner.Parent = model
+	CollectionService:AddTag(spinner, "HamsterSpin")
+
+	if hamster then
+		local pet = makeHamster(hamster, centre * CFrame.new(0, -WHEEL_RADIUS + 0.06, 0.1), model)
+		pet:SetAttribute("Spin", hamster.Spin)
+		CollectionService:AddTag(pet, "HamsterRun")
+	end
+
+	-- Generator with the socket the breaker cable plugs into
+	local live = hamster ~= nil and wheel.Cable == 2
+	local generator = decor(makePart("Generator", Vector3.new(1.4, 1.2, 1.6), base * CFrame.new(2.1, 0.9, 0.6), Color3.fromRGB(235, 190, 50), Enum.Material.Metal, model))
+	decor(makePart("Belt", Vector3.new(0.12, 2.3, 0.3), generator.CFrame * CFrame.new(-0.95, 1.25, -0.6) * CFrame.Angles(0, 0, 0.72), COLORS.RackBody, nil, model))
+	decor(makePart("Lamp", Vector3.new(0.4, 0.3, 0.4), generator.CFrame * CFrame.new(0, 0.75, 0), if live then COLORS.Online else COLORS.Off, Enum.Material.Neon, model))
+	local socket = makePart("Port_Out", Vector3.new(0.5, 0.5, 0.12), generator.CFrame * CFrame.new(0, 0, 0.86), if wheel.Cable == 2 then COLORS.Power else COLORS.Amber, nil, model)
+	target(socket, "WheelPort", owner, key)
+	socket:SetAttribute("State", wheel.Cable)
+	decor(makePart("Hole", Vector3.new(0.25, 0.25, 0.04), generator.CFrame * CFrame.new(0, 0, 0.93), COLORS.Opening, nil, model))
+	local out = plug(socket, CFrame.new(0, 0, 0.08) * OUT_FRONT)
+	if wheel.Cable == 2 then
+		renderWheelRun(plot, model, index, out)
+	end
+
+	local text, color
+	if not hamster then
+		text, color = "NEEDS A HAMSTER", COLORS.Offline
+	elseif wheel.Cable < 2 then
+		text, color = "CONNECT TO BREAKER", COLORS.Amber
+	else
+		text, color = `{string.upper(hamster.Name)}\n+{Format.Watts(hamster.Watts)}`, COLORS.Online
+	end
+	local gui = billboard(hit, text, color)
+	gui.StudsOffset = Vector3.new(0, 3.8, 0)
+	gui.Size = UDim2.fromOffset(190, 40)
+
+	model.Parent = plot.Model
+	plot.Wheels[key] = model
+end
+
 -- The attachment a cable plugs into: "Core", "Breaker", or a port on a rack.
 function PlotService.FindPlug(plot: Plot, where: string, portId: string?): Attachment?
 	if where == "Core" then
@@ -757,7 +1005,7 @@ function PlotService.FindPlug(plot: Plot, where: string, portId: string?): Attac
 	elseif where == "Breaker" then
 		return plot.BreakerPlug
 	end
-	local model = plot.Racks[where]
+	local model = plot.Racks[where] or plot.Wheels[where]
 	local socket = if model and portId then model:FindFirstChild("Port_" .. portId, true) else nil
 	return if socket then socket:FindFirstChild("Plug") :: Attachment? else nil
 end

@@ -57,8 +57,13 @@ local function countRacks(data: DataService.PlayerData): number
 end
 
 local function refresh(player: Player, session: Session)
-	local income, load, capacity = Config.Network(session.Data.Racks, session.Data.CoreTier)
+	local data = session.Data
+	local economy = Config.Economy(data.Racks, data.CoreTier, data.Wheels, data.GridWatts)
+	local income, load, capacity = economy.Income, economy.Load, economy.Capacity
 	session.Income = income
+	player:SetAttribute("PowerDraw", economy.Draw)
+	player:SetAttribute("PowerSupply", economy.Supply)
+	PlotService.RenderPower(session.Plot, economy.Draw, economy.Supply)
 	player:SetAttribute("CoreTier", session.Data.CoreTier)
 	player:SetAttribute("NetLoad", load)
 	player:SetAttribute("NetCapacity", capacity)
@@ -165,6 +170,18 @@ end
 
 function actions.PlaceKit(session, slot)
 	return BuildService.PlaceKit(session.Hands, slot)
+end
+
+function actions.PlaceWheel(session, key)
+	return BuildService.PlaceWheel(session.Hands, key)
+end
+
+function actions.PutHamster(session, key)
+	return BuildService.PutHamster(session.Hands, key)
+end
+
+function actions.TakeHamster(session, key)
+	return BuildService.TakeHamster(session.Hands, key)
 end
 
 function actions.Insert(session, slot, bay)
@@ -524,6 +541,7 @@ end)
 --   game.ServerStorage.TycoonDebug:Invoke("Cash", 100000)
 --   game.ServerStorage.TycoonDebug:Invoke("FillRacks", 6)   -- racks 2..n built, wired and full of AI Accelerators
 --   game.ServerStorage.TycoonDebug:Invoke("Kit", 2)         -- a bare, unwired rack in slot n
+--   game.ServerStorage.TycoonDebug:Invoke("Wheels", 2)      -- n running hamster wheels
 --   game.ServerStorage.TycoonDebug:Invoke("Raid")           -- next raid in a few seconds
 if game:GetService("RunService"):IsStudio() then
 	local debug = Instance.new("BindableFunction")
@@ -555,6 +573,12 @@ if game:GetService("RunService"):IsStudio() then
 			session.Data.Racks[slot] = rack
 			BuildService.Render(session.Hands, slot)
 			PlotService.RefreshPads(session.Plot, session.Data.Racks)
+		elseif command == "Wheels" then
+			for i = 1, tonumber(value) or 1 do
+				session.Data.Wheels["W" .. i] = { Built = true, Progress = 0, Hamster = "Ham5", Cable = 2 }
+				BuildService.RenderWheel(session.Hands, "W" .. i)
+			end
+			PlotService.RefreshWheelPads(session.Plot, session.Data.Wheels)
 		elseif command == "Raid" then
 			session.Raid.NextAt = os.clock() + 2
 		end

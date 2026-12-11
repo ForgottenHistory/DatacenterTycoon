@@ -26,4 +26,14 @@ function Format.Number(n: number): string
 	return string.sub(Format.Money(n), 2)
 end
 
+-- 250 -> "250 W", 15000 -> "15 kW", 1500000 -> "1.5 MW"
+function Format.Watts(n: number): string
+	if n < 1000 then
+		return `{math.floor(n)} W`
+	elseif n < 1e6 then
+		return (string.format("%.1f", n / 1000):gsub("%.0$", "")) .. " kW"
+	end
+	return (string.format("%.2f", n / 1e6):gsub("%.?0+$", "")) .. " MW"
+end
+
 return Format

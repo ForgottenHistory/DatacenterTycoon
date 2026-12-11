@@ -63,6 +63,11 @@ local function wherePosition(h: Hands, where: string): Vector3?
 	elseif where == "Desk" then
 		return (o * CFrame.new(B.Desk.X, 3, B.Desk.Z + 2)).Position
 	end
+	local wheel = Config.WheelIndex(where)
+	if wheel then
+		local x, z = Config.WheelPosition(wheel)
+		return (o * CFrame.new(x, 3, z + 1.5)).Position
+	end
 	local slot = tonumber(where)
 	if not slot or slot % 1 ~= 0 or slot < 1 or slot > Config.MaxRacks then
 		return nil
@@ -115,6 +120,25 @@ function BuildService.RackCost(h: Hands): number
 	return Config.NextRackCost(countRacks(h))
 end
 
+local function countWheels(h: Hands): number
+	local n = 0
+	for _ in h.Data.Wheels do
+		n += 1
+	end
+	for _, list in { h.Data.Stock, h.Carry } do
+		for _, id in list do
+			if id == "WheelKit" then
+				n += 1
+			end
+		end
+	end
+	return n
+end
+
+function BuildService.WheelCost(h: Hands): number
+	return Config.NextWheelCost(countWheels(h))
+end
+
 -- Index of a carried part of this kind: the active one if it fits, else the newest
 local function findCarried(h: Hands, kind: string): number?
 	local active = Config.GetPart(h.Carry[h.Active])
@@ -148,7 +172,7 @@ end
 
 -- ── Guide: the next thing to do, shown under the cash display ────────────
 
-local KIND_NAMES = { Psu = "PSU", Switch = "Network Switch", Gpu = "GPU", Rack = "Rack Kit", Turret = "turret" }
+local KIND_NAMES = { Psu = "PSU", Switch = "Network Switch", Gpu = "GPU", Rack = "Rack Kit", Turret = "turret", Wheel = "Hamster Wheel Kit", Hamster = "hamster" }
 local BAY_NAMES = { Psu = "the bottom bay", Switch = "the bay above the PSU", Gpu = "one of the top four bays" }
 
 local function fetchStep(h: Hands, kind: string, into: string?): string
@@ -165,7 +189,7 @@ local function guide(h: Hands): string
 	local cable = h.Cable
 	if cable then
 		if cable.Kind == "Power" then
-			return if cable.Role == "Source" then "Carry the power cable to a rack and click its orange power inlet" else "Carry the cable to the breaker cabinet and click it"
+			return if cable.Role == "Source" then "Carry the power cable to a rack's orange inlet, or to a hamster wheel's generator" else "Carry the cable to the breaker cabinet and click it"
 		elseif cable.Kind == "Net" then
 			return if cable.Role == "Source" then "Carry the network cable to a rack and click its blue uplink port" else "Carry the cable to the network core and click it"
 		end
@@ -174,6 +198,11 @@ local function guide(h: Hands): string
 	local inHand = Config.GetPart(h.Carry[h.Active])
 	if inHand and inHand.Kind == "Turret" then
 		return `Click open floor near your racks to deploy the {inHand.Name}`
+	end
+	if inHand and inHand.Kind == "Wheel" then
+		return "Click an orange floor pad by the breaker to set the wheel kit down"
+	elseif inHand and inHand.Kind == "Hamster" then
+		return `Click an assembled hamster wheel to put the {inHand.Name} in`
 	end
 	local empty = false -- some finished rack has no GPUs yet
 	local ordered = {}
@@ -223,6 +252,31 @@ local function guide(h: Hands): string
 		if gpus == 0 then
 			empty = true
 		end
+	end
+	-- Hamster wheels that are part-way set up
+	for i = 1, Config.Power.MaxWheels do
+		local wheel = h.Data.Wheels["W" .. i]
+		if wheel then
+			if not wheel.Built then
+				return "Hold click on the wheel kit to assemble it"
+			elseif not wheel.Hamster then
+				if has(h.Carry, "Hamster") then
+					return "Click the hamster wheel to put your hamster in"
+				elseif has(h.Data.Stock, "Hamster") then
+					return "Pick up the hamster from the delivery pallet"
+				end
+				return "The wheel needs a hamster. Order one at the computer (Hamster Mart)"
+			elseif wheel.Cable < 2 then
+				return "Click the breaker cabinet to grab a power cable, then click the wheel's generator socket"
+			end
+		end
+	end
+	local draw, supply = Config.Grid(h.Data.Racks, h.Data.Wheels, h.Data.GridWatts)
+	if draw > supply then
+		if has(h.Carry, "Wheel") or has(h.Data.Stock, "Wheel") then
+			return if has(h.Carry, "Wheel") then "Click an orange floor pad by the breaker to set the wheel kit down" else "Pick up the Hamster Wheel Kit from the delivery pallet"
+		end
+		return `Not enough power ({Format.Watts(draw)} of {Format.Watts(supply)}). Order a hamster wheel or a stronger hamster at the computer (Hamster Mart)`
 	end
 	local _, load, capacity = Config.Network(h.Data.Racks, h.Data.CoreTier)
 	if load > capacity then
@@ -299,6 +353,7 @@ function BuildService.Sync(h: Hands)
 	owner:SetAttribute("PackTier", h.Data.PackTier)
 	owner:SetAttribute("StockCount", #h.Data.Stock)
 	owner:SetAttribute("RackCost", BuildService.RackCost(h))
+	owner:SetAttribute("WheelCost", BuildService.WheelCost(h))
 	local cable = h.Cable
 	owner:SetAttribute("Cable", if cable then cable.Kind else "")
 	owner:SetAttribute("CableFrom", if cable then `{cable.Where}|{cable.Port}` else "")
@@ -317,6 +372,10 @@ local function cableValid(h: Hands): boolean
 	end
 	if cable.Where == "Core" or cable.Where == "Breaker" then
 		return true
+	end
+	if Config.WheelIndex(cable.Where) then
+		local wheel = h.Data.Wheels[cable.Where]
+		return wheel ~= nil and wheel.Built and wheel.Cable == 0
 	end
 	local rack = h.Data.Racks[cable.Where]
 	local port = Config.GetPort(cable.Port)
@@ -380,7 +439,7 @@ function BuildService.Order(h: Hands, partId: any): (boolean, string?)
 	if #h.Data.Stock >= B.StockMax then
 		return false, "Delivery pallet is full. Pick some crates up first."
 	end
-	local cost = if part.Kind == "Rack" then BuildService.RackCost(h) else part.Cost
+	local cost = if part.Kind == "Rack" then BuildService.RackCost(h) elseif part.Kind == "Wheel" then BuildService.WheelCost(h) else part.Cost
 	local ok, err = spend(h, cost)
 	if not ok then
 		return false, err
@@ -451,7 +510,10 @@ function BuildService.SellCrate(h: Hands, index: any): (boolean, string?)
 	if not near(h, "Depot") then
 		return false, "Get closer"
 	end
-	local cost = if part.Kind == "Rack" then Config.NextRackCost(countRacks(h) - 1) else part.Cost
+	local cost = if part.Kind == "Rack"
+		then Config.NextRackCost(countRacks(h) - 1)
+		elseif part.Kind == "Wheel" then Config.NextWheelCost(countWheels(h) - 1)
+		else part.Cost
 	local refund = math.floor(cost * B.SellRefund)
 	table.remove(h.Data.Stock, i)
 	h.Data.Cash += refund
@@ -513,6 +575,99 @@ function BuildService.PlaceKit(h: Hands, slot: any): (boolean, string?)
 	return true, "Kit down. Hold click on it to assemble the rack."
 end
 
+-- ── Hamster wheels ───────────────────────────────────────────────────────
+
+function BuildService.RenderWheel(h: Hands, key: string)
+	local wheel = h.Data.Wheels[key]
+	if not wheel then
+		return
+	end
+	PlotService.RenderWheel(h.Plot, key, wheel)
+	if h.Cable then
+		if not cableValid(h) or not attachLive(h) then
+			dropCable(h)
+		end
+	end
+end
+
+function BuildService.PlaceWheel(h: Hands, key: any): (boolean, string?)
+	if not Config.WheelIndex(key) or not h.Plot.WheelPads[key] then
+		return false, "Invalid spot"
+	end
+	if h.Data.Wheels[key] then
+		return false, "Spot already taken"
+	end
+	local index = findCarried(h, "Wheel")
+	if not index then
+		return false, "Carry a Hamster Wheel Kit here first (order one at the computer)"
+	end
+	if not near(h, key) then
+		return false, "Get closer"
+	end
+	takeCarried(h, index)
+	h.Data.Wheels[key] = Config.NewWheel()
+	BuildService.RenderWheel(h, key)
+	PlotService.RefreshWheelPads(h.Plot, h.Data.Wheels)
+	PlotService.RenderCarry(h.Owner.Character, h.Carry)
+	changed(h)
+	return true, "Kit down. Hold click on it to assemble the wheel."
+end
+
+-- Puts the carried hamster in. One already running there comes out into your hands.
+function BuildService.PutHamster(h: Hands, key: any): (boolean, string?)
+	local wheel = if Config.WheelIndex(key) then h.Data.Wheels[key] else nil
+	if not wheel or not wheel.Built then
+		return false, "Assemble the wheel first"
+	end
+	local index = findCarried(h, "Hamster")
+	if not index then
+		return false, "You're not carrying a hamster"
+	end
+	if not near(h, key) then
+		return false, "Get closer"
+	end
+	local old = wheel.Hamster
+	local id = h.Carry[index]
+	if old == id then
+		return false, "The same kind of hamster is already running here"
+	end
+	wheel.Hamster = id
+	if old then
+		h.Carry[index] = old
+	else
+		takeCarried(h, index)
+	end
+	BuildService.RenderWheel(h, key)
+	PlotService.RenderCarry(h.Owner.Character, h.Carry)
+	changed(h)
+	local hamster = Config.GetHamster(id) :: Config.Hamster
+	if old then
+		return true, `{hamster.Name} swapped in. The old one is in your hands.`
+	end
+	return true, if wheel.Cable == 2 then `{hamster.Name} is running! +{Format.Watts(hamster.Watts)}` else `{hamster.Name} is in. Now cable the wheel to the breaker.`
+end
+
+function BuildService.TakeHamster(h: Hands, key: any): (boolean, string?)
+	local wheel = if Config.WheelIndex(key) then h.Data.Wheels[key] else nil
+	local id = if wheel then wheel.Hamster else nil
+	if not wheel or not id then
+		return false, "No hamster in there"
+	end
+	if not near(h, key) then
+		return false, "Get closer"
+	end
+	if #h.Carry >= slots(h) then
+		return false, "Your hands are full"
+	end
+	wheel.Hamster = nil
+	table.insert(h.Carry, id)
+	h.Active = #h.Carry
+	BuildService.RenderWheel(h, key)
+	PlotService.RenderCarry(h.Owner.Character, h.Carry)
+	changed(h)
+	return true, `Took the {(Config.GetHamster(id) :: Config.Hamster).Name} out`
+end
+
 function BuildService.Insert(h: Hands, slot: any, bayId: any): (boolean, string?)
 	local rack = if type(slot) == "string" then h.Data.Racks[slot] else nil
 	local bay = Config.GetBay(bayId)
@@ -544,6 +699,15 @@ local function endpoint(h: Hands, where: any, portId: any): (Cable?, string?)
 		return { Kind = "Net", Where = "Core", Port = "", Role = "Source" }, nil
 	elseif where == "Breaker" then
 		return { Kind = "Power", Where = "Breaker", Port = "", Role = "Source" }, nil
+	end
+	if Config.WheelIndex(where) then
+		local wheel = h.Data.Wheels[where]
+		if not wheel or not wheel.Built then
+			return nil, "Assemble the wheel first"
+		elseif wheel.Cable == 2 then
+			return nil, "Already connected"
+		end
+		return { Kind = "Power", Where = where, Port = "Out", Role = "Sink" }, nil
 	end
 	local rack = if type(where) == "string" then h.Data.Racks[where] else nil
 	local port = Config.GetPort(portId)
@@ -639,6 +803,21 @@ function BuildService.Port(h: Hands, where: any, portId: any): (boolean, string?
 	end
 
 	local sink = if held.Role == "Sink" then held else target
+	local wheelIndex = Config.WheelIndex(sink.Where)
+	if wheelIndex then
+		local wheel = h.Data.Wheels[sink.Where]
+		local cost = Config.WheelCableCost(wheelIndex)
+		local ok, why = spend(h, cost)
+		if not ok then
+			return false, `{why} for this cable run`
+		end
+		wheel.Cable = 2
+		dropCable(h)
+		BuildService.RenderWheel(h, sink.Where)
+		changed(h)
+		local hamster = Config.GetHamster(wheel.Hamster)
+		return true, if hamster then `Wheel connected! +{Format.Watts(hamster.Watts)}` else `Wheel connected ({Format.Money(cost)} of cable). It still needs a hamster.`
+	end
 	local rack = h.Data.Racks[sink.Where]
 	local cost = Config.CableCost(held.Kind, tonumber(sink.Where) :: number)
 	local ok, why = spend(h, cost)
@@ -667,6 +846,15 @@ end
 
 -- Returns the hold's duration, or nil and why it can't start
 local function holdCheck(h: Hands, action: string, slot: string, bayId: string): (number?, string?)
+	if action == "AssembleWheel" then
+		local wheel = h.Data.Wheels[slot]
+		if not wheel then
+			return nil, "Nothing there"
+		elseif not near(h, slot) then
+			return nil, "Get closer"
+		end
+		return if wheel.Built then nil else B.AssembleStepTime, "Already built"
+	end
 	local rack = h.Data.Racks[slot]
 	if not rack then
 		return nil, "Nothing there"
@@ -717,8 +905,18 @@ local runHold: (h: Hands, action: string, slot: string, bayId: string) -> ()
 
 -- Applies a finished hold. Returns (again, message)
 local function holdFinish(h: Hands, hold: Hold): (boolean, string?)
-	local rack = h.Data.Racks[hold.Slot]
 	local action = hold.Action
+	if action == "AssembleWheel" then
+		local wheel = h.Data.Wheels[hold.Slot]
+		wheel.Progress += 1
+		if wheel.Progress >= Config.Power.AssembleSteps then
+			wheel.Built = true
+			wheel.Progress = 0
+			return false, "Wheel assembled! It needs a hamster and a cable to the breaker."
+		end
+		return true, nil
+	end
+	local rack = h.Data.Racks[hold.Slot]
 	if action == "Assemble" then
 		rack.Progress += 1
 		if rack.Progress >= B.AssembleSteps then
@@ -787,7 +985,11 @@ runHold = function(h: Hands, action: string, slot: string, bayId: string)
 			return
 		end
 		local again, message = holdFinish(h, hold)
-		BuildService.Render(h, slot)
+		if action == "AssembleWheel" then
+			BuildService.RenderWheel(h, slot)
+		else
+			BuildService.Render(h, slot)
+		end
 		changed(h)
 		h.Hooks.HoldDone(key, again, message, true)
 		if again then
@@ -800,7 +1002,7 @@ function BuildService.StartHold(h: Hands, action: any, slot: any, bayId: any)
 	if type(action) ~= "string" or type(slot) ~= "string" or type(bayId) ~= "string" then
 		return
 	end
-	if action ~= "Assemble" and action ~= "Push" and action ~= "Pull" and action ~= "Replug" then
+	if action ~= "Assemble" and action ~= "Push" and action ~= "Pull" and action ~= "Replug" and action ~= "AssembleWheel" then
 		return
 	end
 	BuildService.StopHold(h)
@@ -852,6 +1054,10 @@ function BuildService.New(owner: Player, plot: PlotService.Plot, data: DataServi
 	}
 	allHands[h] = true
 	PlotService.RenderStock(plot, data.Stock)
+	for key, wheel in data.Wheels do
+		PlotService.RenderWheel(plot, key, wheel)
+	end
+	PlotService.RefreshWheelPads(plot, data.Wheels)
 	BuildService.Sync(h)
 	return h
 end
