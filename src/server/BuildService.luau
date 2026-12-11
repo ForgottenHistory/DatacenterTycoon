@@ -60,6 +60,8 @@ local function wherePosition(h: Hands, where: string): Vector3?
 		return (o * CFrame.new(B.Breaker.X, 3, B.Breaker.Z)).Position
 	elseif where == "Depot" then
 		return (o * CFrame.new(B.Depot.X, 3, B.Depot.Z)).Position
+	elseif where == "Matrix" then
+		return (o * CFrame.new(Config.MatrixSpot.X, 3, Config.MatrixSpot.Z + 2)).Position
 	elseif where == "Desk" then
 		return (o * CFrame.new(B.Desk.X, 3, B.Desk.Z + 2)).Position
 	end
@@ -291,6 +293,10 @@ local function guide(h: Hands): string
 	if has(h.Data.Stock, "Turret") then
 		return "A turret is waiting on the delivery pallet. Carry it out and set it down"
 	end
+	local nextLevel = Config.MatrixLevels[h.Data.MatrixLevel + 1]
+	if nextLevel then
+		return `All racks running. Expand, or feed the Matrix obelisk ({Format.Money(nextLevel.Cost)}) to unlock: {Config.MatrixUnlocks(nextLevel.Level)}`
+	end
 	return "All racks running. Fill empty bays with GPUs or order a Rack Kit to expand."
 end
 
@@ -436,6 +442,9 @@ function BuildService.Order(h: Hands, partId: any): (boolean, string?)
 	if not near(h, "Desk", B.DeskReach - B.Reach) then
 		return false, "Orders are placed at the computer"
 	end
+	if (part.Level or 0) > h.Data.MatrixLevel then
+		return false, `Locked. The Matrix wants more from you first (level {part.Level})`
+	end
 	if #h.Data.Stock >= B.StockMax then
 		return false, "Delivery pallet is full. Pick some crates up first."
 	end
@@ -521,6 +530,33 @@ function BuildService.SellCrate(h: Hands, index: any): (boolean, string?)
 	changed(h)
 	return true, `Returned {part.Name} for {Format.Money(refund)}`
 end
+
+-- Pays up to `amount` toward the next Matrix level. Returns what was paid and
+-- the level reached, if that finished it.
+function BuildService.Invest(h: Hands, amount: number): (number, Config.MatrixLevel?)
+	local data = h.Data
+	local nextLevel = Config.MatrixLevels[data.MatrixLevel + 1]
+	if not nextLevel then
+		return 0, nil
+	end
+	local pay = math.floor(math.min(amount, data.Cash, nextLevel.Cost - data.MatrixPaid))
+	if pay <= 0 then
+		return 0, nil
+	end
+	data.Cash -= pay
+	data.MatrixPaid += pay
+	if data.MatrixPaid >= nextLevel.Cost then
+		data.MatrixLevel = nextLevel.Level
+		data.MatrixPaid = 0
+		return pay, nextLevel
+	end
+	return pay, nil
+end
+
+local function levelUpText(level: Config.MatrixLevel): string
+	return `MATRIX LEVEL {level.Level}: {string.upper(level.Name)}. {level.Line} Unlocked: {Config.MatrixUnlocks(level.Level)}`
+end
+BuildService.LevelUpText = levelUpText
 
 -- Upgrades are bought at the computer too
 function BuildService.AtDesk(h: Hands): boolean
@@ -846,6 +882,17 @@ end
 
 -- Returns the hold's duration, or nil and why it can't start
 local function holdCheck(h: Hands, action: string, slot: string, bayId: string): (number?, string?)
+	if action == "Feed" then
+		local nextLevel = Config.MatrixLevels[h.Data.MatrixLevel + 1]
+		if not nextLevel then
+			return nil, "The Matrix wants nothing more. For now."
+		elseif not near(h, "Matrix") then
+			return nil, "Get closer"
+		elseif h.Data.Cash < 1 then
+			return nil, "You have nothing to offer"
+		end
+		return Config.MatrixFeedTime, nil
+	end
 	if action == "AssembleWheel" then
 		local wheel = h.Data.Wheels[slot]
 		if not wheel then
@@ -906,6 +953,14 @@ local runHold: (h: Hands, action: string, slot: string, bayId: string) -> ()
 -- Applies a finished hold. Returns (again, message)
 local function holdFinish(h: Hands, hold: Hold): (boolean, string?)
 	local action = hold.Action
+	if action == "Feed" then
+		local nextLevel = Config.MatrixLevels[h.Data.MatrixLevel + 1]
+		local _, reached = BuildService.Invest(h, math.max(math.ceil(nextLevel.Cost * Config.MatrixFeedShare), 1))
+		if reached then
+			return false, levelUpText(reached)
+		end
+		return h.Data.Cash >= 1, nil
+	end
 	if action == "AssembleWheel" then
 		local wheel = h.Data.Wheels[hold.Slot]
 		wheel.Progress += 1
@@ -987,6 +1042,8 @@ runHold = function(h: Hands, action: string, slot: string, bayId: string)
 		local again, message = holdFinish(h, hold)
 		if action == "AssembleWheel" then
 			BuildService.RenderWheel(h, slot)
+		elseif action == "Feed" then
+			-- nothing to redraw here: the obelisk is refreshed with the money
 		else
 			BuildService.Render(h, slot)
 		end
@@ -1002,7 +1059,7 @@ function BuildService.StartHold(h: Hands, action: any, slot: any, bayId: any)
 	if type(action) ~= "string" or type(slot) ~= "string" or type(bayId) ~= "string" then
 		return
 	end
-	if action ~= "Assemble" and action ~= "Push" and action ~= "Pull" and action ~= "Replug" and action ~= "AssembleWheel" then
+	if action ~= "Assemble" and action ~= "Push" and action ~= "Pull" and action ~= "Replug" and action ~= "AssembleWheel" and action ~= "Feed" then
 		return
 	end
 	BuildService.StopHold(h)

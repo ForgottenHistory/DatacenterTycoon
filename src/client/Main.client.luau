@@ -563,6 +563,20 @@ local function resolve(inst: Instance): Act
 		return { Key = "Computer", Text = "Click to use the computer  (parts, upgrades, turrets)", Mode = "click", Action = "OpenComputer", A = "", B = "" }
 	end
 
+	if kind == "Matrix" then
+		local level = (player:GetAttribute("MatrixLevel") :: number?) or 0
+		local nextLevel = Config.MatrixLevels[level + 1]
+		if not nextLevel then
+			return info("The Matrix. It wants nothing more. For now.")
+		end
+		local paid = (player:GetAttribute("MatrixPaid") :: number?) or 0
+		return {
+			Key = "Feed|Matrix|",
+			Text = `Hold to feed the Matrix  ({Format.Money(paid)} / {Format.Money(nextLevel.Cost)})  ·  unlocks {Config.MatrixUnlocks(nextLevel.Level)}`,
+			Mode = "hold", Action = "Feed", A = "Matrix", B = "", Duration = Config.MatrixFeedTime,
+		}
+	end
+
 	if kind == "WheelPad" then
 		if carriedOfKind("Wheel") then
 			return { Key = "PlaceWheel|" .. slot, Text = "Click to set the Hamster Wheel Kit down here", Mode = "click", Action = "PlaceWheel", A = slot, B = "" }
@@ -720,7 +734,9 @@ holdRemote.OnClientEvent:Connect(function(key: string, again: boolean, message: 
 	end
 	if ok then
 		local action = string.split(key, "|")[1]
-		if action == "Assemble" or action == "AssembleWheel" then
+		if action == "Feed" then
+			Sfx.Play(if message then "Online" else "Grab", if message then 0.7 else 1.6)
+		elseif action == "Assemble" or action == "AssembleWheel" then
 			Sfx.Play("Assemble")
 			if not again then
 				Sfx.Play("Seat") -- last step: the frame locks together

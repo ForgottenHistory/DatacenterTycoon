@@ -33,7 +33,10 @@ function Format.Watts(n: number): string
 	elseif n < 1e6 then
 		return (string.format("%.1f", n / 1000):gsub("%.0$", "")) .. " kW"
 	end
-	return (string.format("%.2f", n / 1e6):gsub("%.?0+$", "")) .. " MW"
+	if n < 1e9 then
+		return (string.format("%.1f", n / 1e6):gsub("%.0$", "")) .. " MW"
+	end
+	return (string.format("%.1f", n / 1e9):gsub("%.0$", "")) .. " GW"
 end
 
 return Format

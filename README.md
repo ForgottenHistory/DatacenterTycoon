@@ -35,6 +35,12 @@ slow down until you add hamster power (Hamster Mart on the computer):
 Six hamster tiers (Dwarf 250 W up to Quantum 400 kW) can be swapped into any wheel; the old hamster
 comes back out into your hands. Numbers are in `Config.Hamsters` and `Config.Power`.
 
+**Progression** runs through the Matrix, the entity that owns the warehouse. Its black obelisk stands
+by the network core: hold click on it to feed it money, or pay in from MATRIX.EXE on the computer.
+Each of its nine levels unlocks the next tier of GPU, PSU, hamster, network core and turret, from the
+Pro GPU up to the Reality Kernel. Levels and prices are in `Config.MatrixLevels`; an item's `Level`
+field says which level it needs.
+
 ## Setup
 
 - Tools are managed by [Rokit](https://github.com/rojo-rbx/rokit): run `rokit install`.

@@ -61,6 +61,9 @@ local function refresh(player: Player, session: Session)
 	local economy = Config.Economy(data.Racks, data.CoreTier, data.Wheels, data.GridWatts)
 	local income, load, capacity = economy.Income, economy.Load, economy.Capacity
 	session.Income = income
+	player:SetAttribute("MatrixLevel", data.MatrixLevel)
+	player:SetAttribute("MatrixPaid", data.MatrixPaid)
+	PlotService.RenderMatrix(session.Plot, data.MatrixLevel, data.MatrixPaid)
 	player:SetAttribute("PowerDraw", economy.Draw)
 	player:SetAttribute("PowerSupply", economy.Supply)
 	PlotService.RenderPower(session.Plot, economy.Draw, economy.Supply)
@@ -160,12 +163,34 @@ function actions.BuyCore(session)
 	if not core then
 		return false, "Already maxed out!"
 	end
+	if core.Level > session.Data.MatrixLevel then
+		return false, `Locked. The Matrix wants more from you first (level {core.Level})`
+	end
 	local ok, err = spend(session, core.Cost)
 	if not ok then
 		return false, err
 	end
 	session.Data.CoreTier = core.Tier
 	return true, `Network core upgraded: {core.Name} ({Format.Number(core.Capacity)} Gb)`
+end
+
+-- Paying the Matrix from the computer: a tenth of the level's price per click
+function actions.Invest(session)
+	if not BuildService.AtDesk(session.Hands) then
+		return false, "Transfers are made at the computer (or feed the obelisk by hand)"
+	end
+	local nextLevel = Config.MatrixLevels[session.Data.MatrixLevel + 1]
+	if not nextLevel then
+		return false, "The Matrix wants nothing more. For now."
+	end
+	local paid, reached = BuildService.Invest(session.Hands, math.ceil(nextLevel.Cost / 10))
+	if paid <= 0 then
+		return false, "You have nothing to offer"
+	end
+	if reached then
+		return true, BuildService.LevelUpText(reached)
+	end
+	return true, `Sent {Format.Money(paid)} to the Matrix  ({Format.Money(session.Data.MatrixPaid)} / {Format.Money(nextLevel.Cost)})`
 end
 
 function actions.PlaceKit(session, slot)
@@ -541,6 +566,7 @@ end)
 --   game.ServerStorage.TycoonDebug:Invoke("Cash", 100000)
 --   game.ServerStorage.TycoonDebug:Invoke("FillRacks", 6)   -- racks 2..n built, wired and full of AI Accelerators
 --   game.ServerStorage.TycoonDebug:Invoke("Kit", 2)         -- a bare, unwired rack in slot n
+--   game.ServerStorage.TycoonDebug:Invoke("Matrix", 5)      -- set the Matrix level
 --   game.ServerStorage.TycoonDebug:Invoke("Wheels", 2)      -- n running hamster wheels
 --   game.ServerStorage.TycoonDebug:Invoke("Raid")           -- next raid in a few seconds
 if game:GetService("RunService"):IsStudio() then
@@ -573,6 +599,22 @@ if game:GetService("RunService"):IsStudio() then
 			session.Data.Racks[slot] = rack
 			BuildService.Render(session.Hands, slot)
 			PlotService.RefreshPads(session.Plot, session.Data.Racks)
+		elseif command == "FillWith" then
+			-- racks 2..4 full of the given GPU, with the biggest PSU
+			for i = 2, 4 do
+				local rack = Config.StarterRack()
+				rack.Bays.Psu.Id = "Psu10"
+				for n = 1, Config.Rack.GpuSlots do
+					rack.Bays["G" .. n] = { Id = tostring(value), Seated = true }
+					rack.Patch["G" .. n] = n
+				end
+				session.Data.Racks[tostring(i)] = rack
+				BuildService.Render(session.Hands, tostring(i))
+			end
+			PlotService.RefreshPads(session.Plot, session.Data.Racks)
+		elseif command == "Matrix" then
+			session.Data.MatrixLevel = math.clamp(tonumber(value) or 0, 0, #Config.MatrixLevels)
+			session.Data.MatrixPaid = 0
 		elseif command == "Wheels" then
 			for i = 1, tonumber(value) or 1 do
 				session.Data.Wheels["W" .. i] = { Built = true, Progress = 0, Hamster = "Ham5", Cable = 2 }

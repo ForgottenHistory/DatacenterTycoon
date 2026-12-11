@@ -29,6 +29,9 @@ export type Plot = {
 	BreakerLabel: TextLabel,
 	WheelPads: { [string]: BasePart },
 	Wheels: { [string]: Model },
+	Matrix: BasePart, -- the obelisk you feed money into
+	MatrixLabel: TextLabel,
+	MatrixBands: Folder,
 }
 
 local PlotService = {}
@@ -63,6 +66,8 @@ local PATCH_COLORS = {
 	Color3.fromRGB(255, 110, 180),
 	Color3.fromRGB(235, 235, 240),
 }
+
+local MATRIX_GREEN = Color3.fromRGB(60, 255, 120)
 
 local plotsFolder = Instance.new("Folder")
 plotsFolder.Name = "Plots"
@@ -200,6 +205,28 @@ local function buildWarehouse(plot: Plot)
 	breakerSign.Size = UDim2.fromOffset(230, 44)
 	plot.BreakerLabel = breakerLabel
 
+	-- The Matrix: a black obelisk that owns the place. You feed it money.
+	local m = Config.MatrixSpot
+	local obelisk = makePart("Matrix", Vector3.new(3, 13, 3), o * CFrame.new(m.X, 1 + 6.5, m.Z), Color3.fromRGB(8, 10, 9), Enum.Material.SmoothPlastic, model)
+	target(obelisk, "Matrix", plot.Owner, "Matrix")
+	obelisk.CanCollide = true
+	decor(makePart("Plinth", Vector3.new(4.4, 0.4, 4.4), o * CFrame.new(m.X, 1.2, m.Z), COLORS.RackBody, Enum.Material.Metal, model))
+	for i = 0, 5 do
+		-- Falling-code strips down the front and back faces
+		for _, side in { 1, -1 } do
+			local strip = decor(makePart("Code", Vector3.new(0.12, 1.5 + (i * 7 % 5) * 0.6, 0.06), obelisk.CFrame * CFrame.new(-1.1 + i * 0.44, 4 - (i * 5 % 7), side * 1.52), MATRIX_GREEN, Enum.Material.Neon, model))
+			CollectionService:AddTag(strip, "BlinkLed")
+		end
+	end
+	decor(makePart("Slot", Vector3.new(1.6, 0.25, 0.1), obelisk.CFrame * CFrame.new(0, -3.6, 1.52), MATRIX_GREEN, Enum.Material.Neon, model))
+	local matrixSign, matrixLabel = sign(obelisk, "THE MATRIX", MATRIX_GREEN, 7.8)
+	matrixSign.Size = UDim2.fromOffset(260, 46)
+	plot.Matrix = obelisk
+	plot.MatrixLabel = matrixLabel
+	plot.MatrixBands = Instance.new("Folder")
+	plot.MatrixBands.Name = "MatrixBands"
+	plot.MatrixBands.Parent = model
+
 	-- Delivery pallet: everything you order lands here
 	local d = Config.Build.Depot
 	local pallet = makePart("Pallet", Vector3.new(9, 0.4, 7), o * CFrame.new(d.X, 1.2, d.Z), COLORS.Wood, Enum.Material.Wood, model)
@@ -264,6 +291,23 @@ local function buildWarehouse(plot: Plot)
 	sign(monitor, "COMPUTER", Color3.fromRGB(0, 200, 200), 2.2)
 end
 
+-- One glowing band around the obelisk per level reached; the sign shows what
+-- the next level costs and how much has been paid in.
+function PlotService.RenderMatrix(plot: Plot, level: number, paid: number)
+	if plot.MatrixBands:GetAttribute("Level") ~= level then
+		plot.MatrixBands:SetAttribute("Level", level)
+		plot.MatrixBands:ClearAllChildren()
+		for i = 1, level do
+			local band = decor(makePart("Band", Vector3.new(3.3, 0.22, 3.3), plot.Matrix.CFrame * CFrame.new(0, -5.6 + i * 1.15, 0), MATRIX_GREEN, Enum.Material.Neon, plot.MatrixBands))
+			CollectionService:AddTag(band, "BlinkLed")
+		end
+	end
+	local nextLevel = Config.MatrixLevels[level + 1]
+	plot.MatrixLabel.Text = if nextLevel
+		then `THE MATRIX  LV {level}\n{Format.Money(paid)} / {Format.Money(nextLevel.Cost)}`
+		else `THE MATRIX  LV {level}\nIT IS PLEASED`
+end
+
 -- The network core grows a unit taller with every upgrade, and its sign shows
 -- how much of its bandwidth is in use.
 function PlotService.RenderCore(plot: Plot, tier: number, load: number, capacity: number)
@@ -271,7 +315,8 @@ function PlotService.RenderCore(plot: Plot, tier: number, load: number, capacity
 	if plot.CoreStack:GetAttribute("Tier") ~= tier then
 		plot.CoreStack:SetAttribute("Tier", tier)
 		plot.CoreStack:ClearAllChildren()
-		for i = 1, tier - 1 do
+		local units = math.min(tier - 1, 5) -- the ceiling is only so high
+		for i = 1, units do
 			local unit = makePart("CoreUnit", Vector3.new(5.4, 2.8, 3.6), core.CFrame * CFrame.new(0, 4.5 + 0.1 + (i - 1) * 3 + 1.4, 0), COLORS.RackBody, Enum.Material.Metal, plot.CoreStack)
 			decor(makePart("Collar", Vector3.new(5.8, 0.2, 4), unit.CFrame * CFrame.new(0, -1.5, 0), COLORS.RackFrame, Enum.Material.Metal, plot.CoreStack))
 			for row = 0, 1 do
@@ -279,7 +324,12 @@ function PlotService.RenderCore(plot: Plot, tier: number, load: number, capacity
 				CollectionService:AddTag(led, "BlinkLed")
 			end
 		end
-		plot.CoreSign.StudsOffset = Vector3.new(0, 5.6 + (tier - 1) * 3, 0)
+		if tier > 6 then
+			-- Past what fits in the room, the stack starts to glow instead
+			local glow = decor(makePart("Aura", Vector3.new(6.4, 15.6, 4.6), core.CFrame * CFrame.new(0, 4.5 + 7.6, 0), PATCH_COLORS[tier % #PATCH_COLORS + 1], Enum.Material.ForceField, plot.CoreStack))
+			glow.Transparency = math.max(0.75 - (tier - 6) * 0.12, 0.1)
+		end
+		plot.CoreSign.StudsOffset = Vector3.new(0, 5.6 + units * 3, 0)
 	end
 	local info = Config.CoreTiers[tier] or Config.CoreTiers[1]
 	local over = load > capacity
@@ -372,6 +422,9 @@ function PlotService.Create(owner: Player): Plot
 		BreakerLabel = nil :: any,
 		WheelPads = {},
 		Wheels = {},
+		Matrix = nil :: any,
+		MatrixLabel = nil :: any,
+		MatrixBands = nil :: any,
 	}
 	buildWarehouse(plot)
 	model.Parent = plotsFolder
@@ -723,7 +776,26 @@ function PlotService.RenderRack(plot: Plot, slot: string, rack: Config.Rack)
 			if not working then
 				idle += 1
 			end
-			decor(makePart("Strip", Vector3.new(1.9, 0.16, 0.05), front * CFrame.new(-0.35, -h * 0.24, 0.03), part.Color, Enum.Material.Neon, sled))
+			local strip = decor(makePart("Strip", Vector3.new(1.9, 0.16, 0.05), front * CFrame.new(-0.35, -h * 0.24, 0.03), part.Color, Enum.Material.Neon, sled))
+			-- Stranger hardware looks stranger: a glowing core, then light, then a field that won't sit still
+			local gpu = Config.GetGpu(part.Id)
+			local tier = if gpu then gpu.Tier else 1
+			if tier >= 4 then
+				local orb = decor(makePart("Orb", Vector3.one * math.min(0.3 + tier * 0.035, 0.62), front * CFrame.new(0.15, h * 0.08, 0.1), part.Color, Enum.Material.Neon, sled)) :: Part
+				orb.Shape = Enum.PartType.Ball
+				orb.Transparency = if working then 0 else 0.6
+			end
+			if tier >= 6 and working then
+				local light = Instance.new("PointLight")
+				light.Color = part.Color
+				light.Range = 6 + tier
+				light.Brightness = 0.8
+				light.Parent = strip
+			end
+			if tier >= 8 then
+				local field = decor(makePart("Field", Vector3.new(3.3, h + 0.1, 0.5), front * CFrame.new(0, 0, 0.2), part.Color, Enum.Material.ForceField, sled))
+				field.Transparency = if tier >= 10 then 0 else 0.4
+			end
 		elseif bay.Kind == "Psu" then
 			local fan = decor(makePart("Fan", Vector3.new(0.06, 0.62, 0.62), front * CFrame.new(0.9, 0, 0.03) * CFrame.Angles(0, math.pi / 2, 0), COLORS.RackFrame, Enum.Material.Metal, sled)) :: Part
 			fan.Shape = Enum.PartType.Cylinder

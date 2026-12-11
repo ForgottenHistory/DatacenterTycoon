@@ -51,6 +51,14 @@ Config.Gpus = {
 	{ Id = "Basic", Name = "Basic GPU", Tier = 1, Cost = 20, Income = 1, Watts = 60, Color = Color3.fromRGB(80, 210, 120) },
 	{ Id = "Pro", Name = "Pro GPU", Tier = 2, Cost = 180, Income = 7, Watts = 150, Color = Color3.fromRGB(70, 150, 255) },
 	{ Id = "Accel", Name = "AI Accelerator", Tier = 3, Cost = 1500, Income = 45, Watts = 400, Color = Color3.fromRGB(200, 90, 255) },
+	-- Past here the Matrix has to let you in (see Config.MatrixLevels)
+	{ Id = "Quantum", Name = "Quantum Core", Tier = 4, Cost = 14000, Income = 300, Watts = 1000, Color = Color3.fromRGB(60, 240, 230) },
+	{ Id = "Lattice", Name = "Neural Lattice", Tier = 5, Cost = 130000, Income = 2000, Watts = 2500, Color = Color3.fromRGB(255, 110, 190) },
+	{ Id = "DarkMatter", Name = "Dark Matter Engine", Tier = 6, Cost = 1200000, Income = 14000, Watts = 6000, Color = Color3.fromRGB(110, 70, 220) },
+	{ Id = "Shard", Name = "Singularity Shard", Tier = 7, Cost = 12000000, Income = 100000, Watts = 15000, Color = Color3.fromRGB(255, 240, 200) },
+	{ Id = "Wormhole", Name = "Wormhole Processor", Tier = 8, Cost = 130000000, Income = 750000, Watts = 40000, Color = Color3.fromRGB(255, 90, 40) },
+	{ Id = "Loom", Name = "Spacetime Loom", Tier = 9, Cost = 1500000000, Income = 6000000, Watts = 100000, Color = Color3.fromRGB(120, 200, 255) },
+	{ Id = "Kernel", Name = "Reality Kernel", Tier = 10, Cost = 18000000000, Income = 50000000, Watts = 250000, Color = Color3.fromRGB(255, 255, 255) },
 } :: { Gpu }
 
 local gpusById: { [string]: Gpu } = {}
@@ -83,13 +91,21 @@ export type Part = {
 	Spec: string, -- short line for the catalog
 	Capacity: number?, -- PSU: watts it can deliver. Hamster: watts it generates
 	Watts: number?, -- GPU: watts it draws
+	Level: number?, -- Matrix level needed before it can be ordered (nil = from the start)
 }
 
 Config.Parts = {
 	{ Id = "RackKit", Name = "Rack Kit", Kind = "Rack", Cost = 0, Color = Color3.fromRGB(80, 170, 255), Spec = "Flat-pack rack" },
 	{ Id = "Psu1", Name = "PSU 300W", Kind = "Psu", Cost = 15, Capacity = 300, Color = Color3.fromRGB(240, 200, 60), Spec = "Powers 4 Basic GPUs" },
-	{ Id = "Psu2", Name = "PSU 800W", Kind = "Psu", Cost = 120, Capacity = 800, Color = Color3.fromRGB(255, 150, 50), Spec = "Powers 4 Pro GPUs" },
-	{ Id = "Psu3", Name = "PSU 2000W", Kind = "Psu", Cost = 900, Capacity = 2000, Color = Color3.fromRGB(255, 80, 60), Spec = "Powers 4 Accelerators" },
+	{ Id = "Psu2", Name = "PSU 800W", Kind = "Psu", Cost = 120, Capacity = 800, Level = 1, Color = Color3.fromRGB(255, 150, 50), Spec = "Powers 4 Pro GPUs" },
+	{ Id = "Psu3", Name = "PSU 2000W", Kind = "Psu", Cost = 900, Capacity = 2000, Level = 2, Color = Color3.fromRGB(255, 80, 60), Spec = "Powers 4 Accelerators" },
+	{ Id = "Psu4", Name = "PSU 5kW", Kind = "Psu", Cost = 9000, Capacity = 5000, Level = 3, Color = Color3.fromRGB(60, 240, 230), Spec = "Powers 4 Quantum Cores" },
+	{ Id = "Psu5", Name = "PSU 12kW", Kind = "Psu", Cost = 80000, Capacity = 12000, Level = 4, Color = Color3.fromRGB(255, 110, 190), Spec = "Powers 4 Neural Lattices" },
+	{ Id = "Psu6", Name = "Fusion PSU 30kW", Kind = "Psu", Cost = 700000, Capacity = 30000, Level = 5, Color = Color3.fromRGB(110, 70, 220), Spec = "Powers 4 Dark Matter Engines" },
+	{ Id = "Psu7", Name = "Fusion PSU 75kW", Kind = "Psu", Cost = 7000000, Capacity = 75000, Level = 6, Color = Color3.fromRGB(255, 240, 200), Spec = "Powers 4 Singularity Shards" },
+	{ Id = "Psu8", Name = "Antimatter PSU 200kW", Kind = "Psu", Cost = 70000000, Capacity = 200000, Level = 7, Color = Color3.fromRGB(255, 90, 40), Spec = "Powers 4 Wormhole Processors" },
+	{ Id = "Psu9", Name = "Antimatter PSU 500kW", Kind = "Psu", Cost = 800000000, Capacity = 500000, Level = 8, Color = Color3.fromRGB(120, 200, 255), Spec = "Powers 4 Spacetime Looms" },
+	{ Id = "Psu10", Name = "Zero-Point PSU 1.2MW", Kind = "Psu", Cost = 9000000000, Capacity = 1200000, Level = 9, Color = Color3.fromRGB(255, 255, 255), Spec = "Powers 4 Reality Kernels" },
 	{ Id = "Switch", Name = "Network Switch", Kind = "Switch", Cost = 25, Color = Color3.fromRGB(60, 190, 230), Spec = "4 ports + uplink" },
 } :: { Part }
 for _, gpu in Config.Gpus do
@@ -100,6 +116,7 @@ for _, gpu in Config.Gpus do
 		Cost = gpu.Cost,
 		Color = gpu.Color,
 		Watts = gpu.Watts,
+		Level = gpu.Tier - 1,
 		Spec = `+${gpu.Income}/s, {gpu.Watts}W`,
 	})
 end
@@ -202,6 +219,10 @@ Config.Hamsters = {
 	{ Id = "Ham4", Name = "Cyber Hamster", Tier = 4, Cost = 28000, Watts = 15000, Color = Color3.fromRGB(150, 160, 175), Spin = 3.6 },
 	{ Id = "Ham5", Name = "Nuclear Hamster", Tier = 5, Cost = 300000, Watts = 70000, Color = Color3.fromRGB(120, 255, 90), Spin = 5 },
 	{ Id = "Ham6", Name = "Quantum Hamster", Tier = 6, Cost = 4000000, Watts = 400000, Color = Color3.fromRGB(190, 110, 255), Spin = 7 },
+	{ Id = "Ham7", Name = "Void Hamster", Tier = 7, Cost = 60000000, Watts = 2500000, Color = Color3.fromRGB(70, 40, 120), Spin = 9 },
+	{ Id = "Ham8", Name = "Cosmic Hamster", Tier = 8, Cost = 1000000000, Watts = 15000000, Color = Color3.fromRGB(255, 120, 60), Spin = 11 },
+	{ Id = "Ham9", Name = "Chrono Hamster", Tier = 9, Cost = 20000000000, Watts = 100000000, Color = Color3.fromRGB(130, 210, 255), Spin = 14 },
+	{ Id = "Ham10", Name = "Hamster Prime", Tier = 10, Cost = 400000000000, Watts = 1000000000, Color = Color3.fromRGB(255, 255, 255), Spin = 18 },
 } :: { Hamster }
 
 local hamstersById: { [string]: Hamster } = {}
@@ -296,15 +317,39 @@ end
 -- The network core carries every GPU's traffic. Each GPU needs as much
 -- bandwidth as it earns per second; past the core's capacity, GPU income is
 -- scaled down to what fits.
-export type CoreTier = { Tier: number, Name: string, Cost: number, Capacity: number }
+export type CoreTier = { Tier: number, Name: string, Cost: number, Capacity: number, Level: number }
 Config.CoreTiers = {
-	{ Tier = 1, Name = "Office Switch", Cost = 0, Capacity = 10 },
-	{ Tier = 2, Name = "Rack Router", Cost = 400, Capacity = 60 },
-	{ Tier = 3, Name = "Core Router", Cost = 6000, Capacity = 400 },
-	{ Tier = 4, Name = "Fiber Backbone", Cost = 70000, Capacity = 2500 },
-	{ Tier = 5, Name = "Hyperscale Spine", Cost = 900000, Capacity = 20000 },
-	{ Tier = 6, Name = "Planetary Mesh", Cost = 12000000, Capacity = 100000 },
+	{ Tier = 1, Name = "Office Switch", Cost = 0, Capacity = 10, Level = 0 },
+	{ Tier = 2, Name = "Rack Router", Cost = 400, Capacity = 60, Level = 0 },
+	{ Tier = 3, Name = "Core Router", Cost = 6000, Capacity = 400, Level = 1 },
+	{ Tier = 4, Name = "Fiber Backbone", Cost = 70000, Capacity = 2500, Level = 2 },
+	{ Tier = 5, Name = "Hyperscale Spine", Cost = 900000, Capacity = 20000, Level = 3 },
+	{ Tier = 6, Name = "Planetary Mesh", Cost = 12000000, Capacity = 150000, Level = 4 },
+	{ Tier = 7, Name = "Stellar Relay", Cost = 150000000, Capacity = 1000000, Level = 5 },
+	{ Tier = 8, Name = "Galactic Trunk", Cost = 2000000000, Capacity = 8000000, Level = 6 },
+	{ Tier = 9, Name = "Wormhole Uplink", Cost = 25000000000, Capacity = 60000000, Level = 7 },
+	{ Tier = 10, Name = "Spacetime Conduit", Cost = 300000000000, Capacity = 500000000, Level = 8 },
+	{ Tier = 11, Name = "The Source", Cost = 4000000000000, Capacity = 1000000000000, Level = 9 },
 } :: { CoreTier }
+
+-- ── The Matrix ───────────────────────────────────────────────────────────
+-- It owns this place. Feed it money and it lets you build stranger machines:
+-- every level unlocks the next tier of GPU, PSU, hamster, core and turret.
+export type MatrixLevel = { Level: number, Name: string, Cost: number, Line: string }
+Config.MatrixLevels = {
+	{ Level = 1, Name = "Initiate", Cost = 300, Line = "It has noticed you." },
+	{ Level = 2, Name = "Acolyte", Cost = 5000, Line = "It approves of your racks." },
+	{ Level = 3, Name = "Operator", Cost = 80000, Line = "Qubits hum in the walls." },
+	{ Level = 4, Name = "Architect", Cost = 1000000, Line = "The warehouse begins to think." },
+	{ Level = 5, Name = "Dark Tithe", Cost = 12000000, Line = "Something heavy moves behind the fog." },
+	{ Level = 6, Name = "Event Horizon", Cost = 150000000, Line = "Light bends around your servers." },
+	{ Level = 7, Name = "Wormhole Charter", Cost = 2000000000, Line = "Your cables now leave the building." },
+	{ Level = 8, Name = "Loom of Time", Cost = 30000000000, Line = "Yesterday's income arrives today." },
+	{ Level = 9, Name = "Reality Root", Cost = 500000000000, Line = "You compute the room you stand in." },
+} :: { MatrixLevel }
+Config.MatrixSpot = Vector3.new(-12, 0, -6) -- plot-local, floor-standing obelisk
+Config.MatrixFeedTime = 0.3 -- seconds per gulp while holding click on it
+Config.MatrixFeedShare = 0.04 -- of the level's price per gulp
 
 -- What you can carry on your back at once
 Config.Packs = {
@@ -564,17 +609,33 @@ do
 	table.insert(Config.Parts, kit)
 	partsById[kit.Id] = kit
 	for _, hamster in Config.Hamsters do
-		local part: Part = { Id = hamster.Id, Name = hamster.Name, Kind = "Hamster", Cost = hamster.Cost, Color = hamster.Color, Capacity = hamster.Watts, Spec = "" }
+		local part: Part = { Id = hamster.Id, Name = hamster.Name, Kind = "Hamster", Cost = hamster.Cost, Color = hamster.Color, Capacity = hamster.Watts, Spec = "", Level = hamster.Tier - 1 }
 		table.insert(Config.Parts, part)
 		partsById[part.Id] = part
 	end
 end
 
 -- Turrets ship in crates too: order one, carry it out, set it down.
-for _, t in Config.TurretTypes do
-	local part: Part = { Id = t.Id, Name = t.Name, Kind = "Turret", Cost = t.Cost, Color = t.Color, Spec = t.Hint }
+for i, t in Config.TurretTypes do
+	local part: Part = { Id = t.Id, Name = t.Name, Kind = "Turret", Cost = t.Cost, Color = t.Color, Spec = t.Hint, Level = i - 1 }
 	table.insert(Config.Parts, part)
 	partsById[t.Id] = part
+end
+
+-- What a Matrix level opens up, as a readable list
+function Config.MatrixUnlocks(level: number): string
+	local names = {}
+	for _, part in Config.Parts do
+		if part.Level == level then
+			table.insert(names, part.Name)
+		end
+	end
+	for _, core in Config.CoreTiers do
+		if core.Level == level and core.Tier > 2 then
+			table.insert(names, core.Name)
+		end
+	end
+	return table.concat(names, ", ")
 end
 
 function Config.GetTurret(id: any): TurretType?
@@ -649,6 +710,9 @@ function Config.TurretBlocked(x: number, z: number, footprint: number, padCount:
 			return "Blocks a hamster wheel spot"
 		end
 	end
+	if overlaps(x, z, half, half, Config.MatrixSpot.X, Config.MatrixSpot.Z, 3, 3) then
+		return "Spot is taken"
+	end
 	-- Delivery pallet, breaker cabinet and the desk
 	local depot, breaker, desk = Config.Build.Depot, Config.Build.Breaker, Config.Build.Desk
 	if
@@ -689,12 +753,17 @@ function Config.ThreatLevel(compute: number): number
 end
 
 function Config.RaidBudget(compute: number): number
-	return math.floor(2 + 1.2 * compute ^ 0.62)
+	return math.min(math.floor(2 + 1.2 * compute ^ 0.62), 400)
 end
 
 -- Gnomes get tougher (and pay out more) as your datacenter grows
 function Config.GnomeMultiplier(compute: number): number
-	return 1 + compute / 500
+	if compute < 2000 then
+		return 1 + compute / 500
+	end
+	-- Past the early game compute grows a thousandfold per few tiers; gnomes
+	-- only keep pace with its order of magnitude so guns and turrets stay useful
+	return 5 + 4 * math.log10(compute / 2000)
 end
 
 function Config.RackIncome(rack: Rack): number

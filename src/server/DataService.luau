@@ -19,6 +19,8 @@ export type PlayerData = {
 	CoreTier: number, -- network core level (Config.CoreTiers)
 	Wheels: { [string]: Config.Wheel }, -- hamster wheels, keyed "W1".."W12"
 	GridWatts: number, -- what the breaker supplies before any wheels
+	MatrixLevel: number, -- how far the Matrix has let you in (Config.MatrixLevels)
+	MatrixPaid: number, -- money put toward the next level
 }
 
 local DataService = {}
@@ -48,6 +50,8 @@ local function defaultData(): PlayerData
 		CoreTier = 1,
 		Wheels = {},
 		GridWatts = Config.Power.BaseSupply,
+		MatrixLevel = 0,
+		MatrixPaid = 0,
 	}
 end
 
@@ -120,6 +124,8 @@ local function reconcile(raw: any): PlayerData
 		CoreTier = 1,
 		Wheels = {},
 		GridWatts = Config.Power.BaseSupply,
+		MatrixLevel = 0,
+		MatrixPaid = 0,
 	}
 	if type(raw.Stock) == "table" then
 		for _, id in raw.Stock do
@@ -181,6 +187,33 @@ local function reconcile(raw: any): PlayerData
 		-- Saved before power was limited: the breaker keeps supplying what they already draw
 		local draw = Config.Grid(data.Racks, {}, 0)
 		data.GridWatts = math.max(draw, Config.Power.BaseSupply)
+	end
+	local savedLevel = tonumber(raw.MatrixLevel)
+	if savedLevel then
+		data.MatrixLevel = math.clamp(math.floor(savedLevel), 0, #Config.MatrixLevels)
+		data.MatrixPaid = math.max(tonumber(raw.MatrixPaid) or 0, 0)
+	else
+		-- Saved before the Matrix asked for anything: keep access to whatever they already own
+		local level = Config.CoreTiers[data.CoreTier].Level
+		local function own(id: string?)
+			local part = Config.GetPart(id)
+			level = math.max(level, if part then part.Level or 0 else 0)
+		end
+		for _, rack in data.Racks do
+			for _, state in rack.Bays do
+				own(state.Id)
+			end
+		end
+		for _, id in data.Stock do
+			own(id)
+		end
+		for _, wheel in data.Wheels do
+			own(wheel.Hamster)
+		end
+		for _, turret in data.Turrets do
+			own(turret.Type)
+		end
+		data.MatrixLevel = math.min(level, #Config.MatrixLevels)
 	end
 	return data
 end

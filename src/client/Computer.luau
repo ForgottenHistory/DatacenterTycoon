@@ -428,6 +428,7 @@ function Computer.Init(deps: Deps)
 				r.Detail.Text = if turret
 					then `{part.Spec}  ({turret.Damage} dmg, {turret.FireRate}/s, range {turret.Range})`
 					elseif part.Kind == "Hamster" then `Generates {Format.Watts(part.Capacity or 0)} in a wheel`
+					elseif part.Kind == "Gpu" then `+{Format.Money((Config.GetGpu(part.Id) :: any).Income)}/s, draws {Format.Watts(part.Watts or 0)}`
 					else part.Spec
 				r.Button.Activated:Connect(function()
 					call("Order", part.Id, "Drop")
@@ -438,7 +439,15 @@ function Computer.Init(deps: Deps)
 		w.Refresh = function()
 			for _, item in rows do
 				local cost = if item.Part.Kind == "Rack" then attr("RackCost", 0) elseif item.Part.Kind == "Wheel" then attr("WheelCost", 0) else item.Part.Cost
-				priceRow(item.Row, cost)
+				local locked = (item.Part.Level or 0) > attr("MatrixLevel", 0)
+				item.Row.Button.Visible = not locked
+				item.Row.Name.TextColor3 = if locked then SHADE else DARK
+				if locked then
+					item.Row.Price.Text = `Matrix Lv {item.Part.Level}`
+					item.Row.Price.TextColor3 = SHADE
+				else
+					priceRow(item.Row, cost)
+				end
 			end
 			local extra = if wantTurrets then `   Turrets placed: {attr("TurretCount", 0)}/{Config.Defense.MaxTurrets}` else ""
 			if group == "Power" then
@@ -453,6 +462,50 @@ function Computer.Init(deps: Deps)
 	orderWindow("Shop", "Parts Shop", "Parts", "Orders land on the delivery pallet.")
 	orderWindow("Turrets", "Turret Depot", "Turret", "Carry the crate out and click the floor to deploy.")
 	orderWindow("Hamsters", "Hamster Mart", "Power", "Wheel + hamster + cable = power.")
+
+	-- The Matrix: pay in, level up, unlock the next tier of everything
+	do
+		local w = window("Matrix", "MATRIX.EXE", "It owns this place. It can be reasoned with, at a price.")
+		local MATRIX_GREEN = Color3.fromRGB(0, 140, 60)
+		local rows: { { Level: any, Row: Row } } = {}
+		for i, level in Config.MatrixLevels do
+			local r = row(w, i, Color3.fromRGB(8, 10, 9), "Invest")
+			r.Frame.Size = UDim2.new(1, -14, 0, 58)
+			r.Button.Activated:Connect(function()
+				call("Invest", "", "Online")
+			end)
+			table.insert(rows, { Level = level, Row = r })
+		end
+		w.Refresh = function()
+			local reached, paid = attr("MatrixLevel", 0), attr("MatrixPaid", 0)
+			for _, item in rows do
+				local level, r = item.Level, item.Row
+				local unlocks = Config.MatrixUnlocks(level.Level)
+				r.Button.Visible = level.Level == reached + 1
+				if level.Level <= reached then
+					r.Name.Text = `Level {level.Level}: {level.Name}`
+					r.Name.TextColor3 = MATRIX_GREEN
+					r.Detail.Text = `{level.Line}  Unlocked: {unlocks}`
+					r.Price.Text = "PAID"
+					r.Price.TextColor3 = MATRIX_GREEN
+				elseif level.Level == reached + 1 then
+					r.Name.Text = `Level {level.Level}: {level.Name}   ({Format.Money(paid)} of {Format.Money(level.Cost)} paid)`
+					r.Name.TextColor3 = DARK
+					r.Detail.Text = `Unlocks: {unlocks}`
+					priceRow(r, math.min(math.ceil(level.Cost / 10), level.Cost - paid))
+				else
+					r.Name.Text = `Level {level.Level}: ???`
+					r.Name.TextColor3 = SHADE
+					r.Detail.Text = "The Matrix does not discuss this yet."
+					r.Price.Text = Format.Money(level.Cost)
+					r.Price.TextColor3 = SHADE
+				end
+			end
+			if w.Status.TextColor3 == DARK then
+				w.Status.Text = `Matrix level {reached} of {#Config.MatrixLevels}.  Each click sends a tenth of the price. You can also feed the obelisk by hand.`
+			end
+		end
+	end
 
 	-- Upgrades: gun, armour, pack and the network core
 	do
@@ -484,7 +537,12 @@ function Computer.Init(deps: Deps)
 				local tier = attr(l.Attribute, 1)
 				local cur, nxt = l.List[tier], l.List[tier + 1]
 				l.Row.Name.Text = `{l.Label}: {cur.Name}  ({l.Stat(cur)})`
-				if nxt then
+				if nxt and (nxt.Level or 0) > attr("MatrixLevel", 0) then
+					l.Row.Detail.Text = `Next: {nxt.Name}  ({l.Stat(nxt)})  -  the Matrix must allow it`
+					l.Row.Price.Text = `Matrix Lv {nxt.Level}`
+					l.Row.Price.TextColor3 = SHADE
+					l.Row.Button.Visible = false
+				elseif nxt then
 					l.Row.Detail.Text = `Next: {nxt.Name}  ({l.Stat(nxt)})`
 					priceRow(l.Row, nxt.Cost)
 					l.Row.Button.Visible = true
@@ -513,6 +571,7 @@ function Computer.Init(deps: Deps)
 		{ Id = "Upgrades", Name = "Upgrades", Glyph = "^", Color = Color3.fromRGB(120, 230, 140) },
 		{ Id = "Turrets", Name = "Turret Depot", Glyph = "+", Color = Color3.fromRGB(255, 120, 120) },
 		{ Id = "Hamsters", Name = "Hamster Mart", Glyph = "@", Color = Color3.fromRGB(255, 170, 80) },
+		{ Id = "Matrix", Name = "MATRIX.EXE", Glyph = "M", Color = Color3.fromRGB(60, 255, 120) },
 	}
 	for i, program in programs do
 		local icon = make("TextButton", {
@@ -615,7 +674,7 @@ function Computer.Init(deps: Deps)
 			w.Refresh()
 		end
 	end
-	for _, name in { "Cash", "RackCost", "StockCount", "TurretCount", "WeaponTier", "ArmorTier", "PackTier", "CoreTier", "NetLoad", "NetCapacity" } do
+	for _, name in { "Cash", "RackCost", "StockCount", "TurretCount", "WeaponTier", "ArmorTier", "PackTier", "CoreTier", "NetLoad", "NetCapacity", "MatrixLevel", "MatrixPaid", "PowerDraw", "PowerSupply", "WheelCost" } do
 		player:GetAttributeChangedSignal(name):Connect(refresh)
 	end
 	table.insert(openHooks, function()
