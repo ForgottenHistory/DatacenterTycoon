@@ -317,20 +317,31 @@ end
 
 -- The network core carries every GPU's traffic. Each GPU needs as much
 -- bandwidth as it earns per second; past the core's capacity, GPU income is
--- scaled down to what fits.
+-- scaled down to what fits. Saves from before the in-between tiers were added
+-- are moved up in DataService (old tier n is tier 2n-1 here).
 export type CoreTier = { Tier: number, Name: string, Cost: number, Capacity: number, Level: number }
 Config.CoreTiers = {
 	{ Tier = 1, Name = "Office Switch", Cost = 0, Capacity = 10, Level = 0 },
-	{ Tier = 2, Name = "Rack Router", Cost = 400, Capacity = 60, Level = 0 },
-	{ Tier = 3, Name = "Core Router", Cost = 4000, Capacity = 400, Level = 1 },
-	{ Tier = 4, Name = "Fiber Backbone", Cost = 40000, Capacity = 2500, Level = 2 },
-	{ Tier = 5, Name = "Hyperscale Spine", Cost = 300000, Capacity = 20000, Level = 3 },
-	{ Tier = 6, Name = "Planetary Mesh", Cost = 2500000, Capacity = 150000, Level = 4 },
-	{ Tier = 7, Name = "Stellar Relay", Cost = 20000000, Capacity = 1000000, Level = 5 },
-	{ Tier = 8, Name = "Galactic Trunk", Cost = 150000000, Capacity = 8000000, Level = 6 },
-	{ Tier = 9, Name = "Wormhole Uplink", Cost = 1200000000, Capacity = 60000000, Level = 7 },
-	{ Tier = 10, Name = "Spacetime Conduit", Cost = 10000000000, Capacity = 500000000, Level = 8 },
-	{ Tier = 11, Name = "The Source", Cost = 100000000000, Capacity = 1000000000000, Level = 9 },
+	{ Tier = 2, Name = "Managed Switch", Cost = 90, Capacity = 24, Level = 0 },
+	{ Tier = 3, Name = "Rack Router", Cost = 200, Capacity = 60, Level = 0 },
+	{ Tier = 4, Name = "Edge Router", Cost = 630, Capacity = 150, Level = 0 },
+	{ Tier = 5, Name = "Core Router", Cost = 2000, Capacity = 400, Level = 1 },
+	{ Tier = 6, Name = "Metro Ring", Cost = 6300, Capacity = 1000, Level = 1 },
+	{ Tier = 7, Name = "Fiber Backbone", Cost = 20000, Capacity = 2500, Level = 2 },
+	{ Tier = 8, Name = "Optical Fabric", Cost = 55000, Capacity = 7100, Level = 2 },
+	{ Tier = 9, Name = "Hyperscale Spine", Cost = 150000, Capacity = 20000, Level = 3 },
+	{ Tier = 10, Name = "Exascale Fabric", Cost = 430000, Capacity = 55000, Level = 3 },
+	{ Tier = 11, Name = "Planetary Mesh", Cost = 1250000, Capacity = 150000, Level = 4 },
+	{ Tier = 12, Name = "Orbital Ring", Cost = 3500000, Capacity = 390000, Level = 4 },
+	{ Tier = 13, Name = "Stellar Relay", Cost = 10000000, Capacity = 1000000, Level = 5 },
+	{ Tier = 14, Name = "Interstellar Lattice", Cost = 27000000, Capacity = 2800000, Level = 5 },
+	{ Tier = 15, Name = "Galactic Trunk", Cost = 75000000, Capacity = 8000000, Level = 6 },
+	{ Tier = 16, Name = "Dark Fiber Halo", Cost = 210000000, Capacity = 22000000, Level = 6 },
+	{ Tier = 17, Name = "Wormhole Uplink", Cost = 600000000, Capacity = 60000000, Level = 7 },
+	{ Tier = 18, Name = "Tachyon Bridge", Cost = 1700000000, Capacity = 170000000, Level = 7 },
+	{ Tier = 19, Name = "Spacetime Conduit", Cost = 5000000000, Capacity = 500000000, Level = 8 },
+	{ Tier = 20, Name = "Event Weave", Cost = 16000000000, Capacity = 4000000000, Level = 8 },
+	{ Tier = 21, Name = "The Source", Cost = 50000000000, Capacity = 1000000000000, Level = 9 },
 } :: { CoreTier }
 
 -- ── The Matrix ───────────────────────────────────────────────────────────

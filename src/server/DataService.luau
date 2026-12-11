@@ -23,6 +23,7 @@ export type PlayerData = {
 	PalletTier: number, -- how many crates the pallet holds (Config.Pallets)
 	PermitTier: number, -- how many turrets you may place (Config.TurretPermits)
 	CoreTier: number, -- network core level (Config.CoreTiers)
+	CoreSteps: number?, -- 2 once CoreTier counts the in-between tiers
 	Wheels: { [string]: Config.Wheel }, -- hamster wheels, keyed "W1".."W12"
 	GridWatts: number, -- what the breaker supplies before any wheels
 	MatrixLevel: number, -- how far the Matrix has let you in (Config.MatrixLevels)
@@ -61,6 +62,7 @@ local function defaultData(): PlayerData
 		PalletTier = 1,
 		PermitTier = 1,
 		CoreTier = 1,
+		CoreSteps = 2,
 		Wheels = {},
 		GridWatts = Config.Power.BaseSupply,
 		MatrixLevel = 0,
@@ -142,6 +144,7 @@ local function reconcile(raw: any): PlayerData
 		PalletTier = math.clamp(math.floor(tonumber(raw.PalletTier) or 1), 1, #Config.Pallets),
 		PermitTier = math.clamp(math.floor(tonumber(raw.PermitTier) or 1), 1, #Config.TurretPermits),
 		CoreTier = 1,
+		CoreSteps = 2,
 		Wheels = {},
 		GridWatts = Config.Power.BaseSupply,
 		MatrixLevel = 0,
@@ -227,7 +230,11 @@ local function reconcile(raw: any): PlayerData
 	end
 	local savedCore = tonumber(raw.CoreTier)
 	if savedCore then
-		data.CoreTier = math.clamp(math.floor(savedCore), 1, #Config.CoreTiers)
+		savedCore = math.floor(savedCore)
+		if raw.CoreSteps ~= 2 then
+			savedCore = savedCore * 2 - 1 -- saved before the in-between tiers: same core, new number
+		end
+		data.CoreTier = math.clamp(savedCore, 1, #Config.CoreTiers)
 	else
 		-- Saved before cores had tiers: start with one that carries what they already run
 		local _, load = Config.Network(data.Racks, #Config.CoreTiers)

@@ -328,7 +328,8 @@ function PlotService.RenderCore(plot: Plot, tier: number, load: number, capacity
 	if plot.CoreStack:GetAttribute("Tier") ~= tier then
 		plot.CoreStack:SetAttribute("Tier", tier)
 		plot.CoreStack:ClearAllChildren()
-		local units = math.min(tier - 1, 5) -- the ceiling is only so high
+		local stage = (tier + 1) // 2 -- one look per pair of tiers (there used to be half as many)
+		local units = math.min(stage - 1, 5) -- the ceiling is only so high
 		for i = 1, units do
 			local unit = makePart("CoreUnit", Vector3.new(5.4, 2.8, 3.6), core.CFrame * CFrame.new(0, 4.5 + 0.1 + (i - 1) * 3 + 1.4, 0), COLORS.RackBody, Enum.Material.Metal, plot.CoreStack)
 			decor(makePart("Collar", Vector3.new(5.8, 0.2, 4), unit.CFrame * CFrame.new(0, -1.5, 0), COLORS.RackFrame, Enum.Material.Metal, plot.CoreStack))
@@ -337,10 +338,10 @@ function PlotService.RenderCore(plot: Plot, tier: number, load: number, capacity
 				CollectionService:AddTag(led, "BlinkLed")
 			end
 		end
-		if tier > 6 then
+		if stage > 6 then
 			-- Past what fits in the room, the stack starts to glow instead
-			local glow = decor(makePart("Aura", Vector3.new(6.4, 15.6, 4.6), core.CFrame * CFrame.new(0, 4.5 + 7.6, 0), PATCH_COLORS[tier % #PATCH_COLORS + 1], Enum.Material.ForceField, plot.CoreStack))
-			glow.Transparency = math.max(0.75 - (tier - 6) * 0.12, 0.1)
+			local glow = decor(makePart("Aura", Vector3.new(6.4, 15.6, 4.6), core.CFrame * CFrame.new(0, 4.5 + 7.6, 0), PATCH_COLORS[stage % #PATCH_COLORS + 1], Enum.Material.ForceField, plot.CoreStack))
+			glow.Transparency = math.max(0.75 - (stage - 6) * 0.12, 0.1)
 		end
 		plot.CoreSign.StudsOffset = Vector3.new(0, 5.6 + units * 3, 0)
 	end
