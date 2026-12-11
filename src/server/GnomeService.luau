@@ -29,6 +29,7 @@ export type Hooks = {
 	Parent: Instance,
 	GetRacks: () -> { [string]: Config.Rack },
 	RacksChanged: (slot: string) -> (),
+	StorePart: (partId: string) -> boolean, -- put a recovered part on the delivery pallet
 	AddCash: (amount: number) -> (),
 	Notify: (message: string, kind: string) -> (), -- kind: "good" | "bad" | "alert"
 	Fx: (kind: string, ...any) -> (),
@@ -38,7 +39,7 @@ export type Hooks = {
 	RaidEnded: () -> (),
 }
 
-type Carried = { Gpu: string, Slot: string }
+type Carried = { Gpu: string, Slot: string, Bay: string }
 
 export type Gnome = {
 	Kind: Config.GnomeKind,
@@ -441,15 +442,22 @@ local function attachCarry(g: Gnome, gpuId: string)
 	table.insert(g.CarryParts, strip)
 end
 
--- Put stolen cards back in their rack (or refund them if the rack is full)
+-- Hand stolen cards back. A recovered card is dropped back on its rails,
+-- sticking out of its bay: you still have to push it in. If the bay has been
+-- refilled it goes to the delivery pallet instead (or is refunded).
 local function returnGpus(raid: Raid, g: Gnome, live: boolean)
 	local racks = raid.Hooks.GetRacks()
 	for _, item in g.Carrying do
 		local rack = racks[item.Slot]
-		if rack and #rack.Gpus < Config.Rack.GpuSlots then
-			table.insert(rack.Gpus, item.Gpu)
+		if rack and rack.Built and not rack.Bays[item.Bay] then
+			rack.Bays[item.Bay] = { Id = item.Gpu, Seated = not live }
 			if live then
 				raid.Hooks.RacksChanged(item.Slot)
+				raid.Hooks.Notify(`Recovered your {gpuName(item.Gpu)}! Push it back in.`, "good")
+			end
+		elseif raid.Hooks.StorePart(item.Gpu) then
+			if live then
+				raid.Hooks.Notify(`Recovered your {gpuName(item.Gpu)}! It's on the delivery pallet.`, "good")
 			end
 		else
 			local gpu = Config.GetGpu(item.Gpu)
@@ -457,20 +465,27 @@ local function returnGpus(raid: Raid, g: Gnome, live: boolean)
 				raid.Hooks.AddCash(gpu.Cost)
 			end
 		end
-		if live then
-			raid.Hooks.Notify(`Recovered your {gpuName(item.Gpu)}!`, "good")
-		end
 	end
 	table.clear(g.Carrying)
 end
 
-local function bestGpuIndex(rack: Config.Rack): number?
+local function hasGpu(rack: Config.Rack): boolean
+	for _, bay in Config.Bays do
+		if bay.Kind == "Gpu" and rack.Bays[bay.Id] then
+			return true
+		end
+	end
+	return false
+end
+
+-- The bay holding the rack's most valuable card
+local function bestGpuBay(rack: Config.Rack): string?
 	local best, bestTier = nil, -1
-	for i, id in rack.Gpus do
-		local gpu = Config.GetGpu(id)
-		local tier = if gpu then gpu.Tier else 0
-		if tier > bestTier then
-			best, bestTier = i, tier
+	for _, bay in Config.Bays do
+		local state = rack.Bays[bay.Id]
+		local gpu = if bay.Kind == "Gpu" and state then Config.GetGpu(state.Id) else nil
+		if gpu and gpu.Tier > bestTier then
+			best, bestTier = bay.Id, gpu.Tier
 		end
 	end
 	return best
@@ -533,7 +548,7 @@ local function pickRack(raid: Raid, g: Gnome, wantCabled: boolean): string?
 	local racks = raid.Hooks.GetRacks()
 	local options = {}
 	for slot, rack in racks do
-		local ok = if wantCabled then rack.Cabled else #rack.Gpus > 0
+		local ok = if wantCabled then rack.Net == 2 else hasGpu(rack)
 		if ok then
 			table.insert(options, { Slot = slot, Dist = flatDist(rackPosition(raid, slot), g.Root.Position) })
 		end
@@ -552,7 +567,7 @@ local function thiefThink(raid: Raid, g: Gnome, dt: number)
 	local racks = raid.Hooks.GetRacks()
 	local slot = g.TargetSlot
 	local rack = if slot then racks[slot] else nil
-	if not rack or #rack.Gpus == 0 then
+	if not rack or not hasGpu(rack) then
 		g.StealTimer = 0
 		g.Label.Text = ""
 		slot = pickRack(raid, g, false)
@@ -579,12 +594,14 @@ local function thiefThink(raid: Raid, g: Gnome, dt: number)
 		return
 	end
 	g.StealTimer = 0
-	local index = bestGpuIndex(rack)
-	if not index then
+	local bay = bestGpuBay(rack)
+	if not bay then
 		return
 	end
-	local gpuId = table.remove(rack.Gpus, index) :: string
-	table.insert(g.Carrying, { Gpu = gpuId, Slot = slot })
+	-- Yanked straight off its rails; the patch cable is left dangling
+	local gpuId = rack.Bays[bay].Id
+	rack.Bays[bay] = nil
+	table.insert(g.Carrying, { Gpu = gpuId, Slot = slot, Bay = bay })
 	attachCarry(g, gpuId)
 	raid.Hooks.RacksChanged(slot)
 	raid.Hooks.Notify(`A gnome grabbed your {gpuName(gpuId)}! Stop it!`, "bad")
@@ -699,10 +716,10 @@ local function fireShell(raid: Raid, g: Gnome, target: Vector3, slot: string?)
 		end
 		if slot then
 			local rack = raid.Hooks.GetRacks()[slot]
-			if rack and rack.Cabled then
-				rack.Cabled = false
+			if rack and rack.Net == 2 then
+				rack.Net = 1
 				raid.Hooks.RacksChanged(slot)
-				raid.Hooks.Notify("A gnome tank knocked a rack offline! Re-cable it.", "bad")
+				raid.Hooks.Notify("A gnome tank blew a rack's uplink out! Plug it back in.", "bad")
 			end
 		end
 	end)
@@ -741,7 +758,7 @@ local function tankThink(raid: Raid, g: Gnome)
 
 	local racks = raid.Hooks.GetRacks()
 	local slot = g.TargetSlot
-	if not slot or not racks[slot] or not racks[slot].Cabled then
+	if not slot or not racks[slot] or racks[slot].Net ~= 2 then
 		slot = pickRack(raid, g, true)
 		g.TargetSlot = slot
 	end

@@ -37,21 +37,20 @@ Config.Rack = {
 	GpuSlots = 4,
 }
 
-Config.CableCost = 10
-
 export type Gpu = {
 	Id: string,
 	Name: string,
 	Tier: number,
 	Cost: number,
 	Income: number,
+	Watts: number, -- power draw; the rack's PSU has to cover all its GPUs
 	Color: Color3,
 }
 
 Config.Gpus = {
-	{ Id = "Basic", Name = "Basic GPU", Tier = 1, Cost = 20, Income = 1, Color = Color3.fromRGB(80, 210, 120) },
-	{ Id = "Pro", Name = "Pro GPU", Tier = 2, Cost = 180, Income = 7, Color = Color3.fromRGB(70, 150, 255) },
-	{ Id = "Accel", Name = "AI Accelerator", Tier = 3, Cost = 1500, Income = 45, Color = Color3.fromRGB(200, 90, 255) },
+	{ Id = "Basic", Name = "Basic GPU", Tier = 1, Cost = 20, Income = 1, Watts = 60, Color = Color3.fromRGB(80, 210, 120) },
+	{ Id = "Pro", Name = "Pro GPU", Tier = 2, Cost = 180, Income = 7, Watts = 150, Color = Color3.fromRGB(70, 150, 255) },
+	{ Id = "Accel", Name = "AI Accelerator", Tier = 3, Cost = 1500, Income = 45, Watts = 400, Color = Color3.fromRGB(200, 90, 255) },
 } :: { Gpu }
 
 local gpusById: { [string]: Gpu } = {}
@@ -71,7 +70,254 @@ function Config.NextRackCost(owned: number): number
 	return math.floor(Config.Rack.BaseCost * Config.Rack.CostGrowth ^ math.max(owned - 1, 0))
 end
 
-export type Rack = { Gpus: { string }, Cabled: boolean }
+-- ── Building a server ────────────────────────────────────────────────────
+-- Nothing is instant: parts are ordered to the delivery pallet, carried to the
+-- rack, slotted into a bay, pushed home, and then cabled up by hand.
+
+export type Part = {
+	Id: string,
+	Name: string,
+	Kind: string, -- "Rack", "Psu", "Switch" or "Gpu"
+	Cost: number, -- the rack kit's real price grows with every rack (NextRackCost)
+	Color: Color3,
+	Spec: string, -- short line for the catalog
+	Capacity: number?, -- PSU: watts it can deliver
+	Watts: number?, -- GPU: watts it draws
+}
+
+Config.Parts = {
+	{ Id = "RackKit", Name = "Rack Kit", Kind = "Rack", Cost = 0, Color = Color3.fromRGB(80, 170, 255), Spec = "Flat-pack rack" },
+	{ Id = "Psu1", Name = "PSU 300W", Kind = "Psu", Cost = 15, Capacity = 300, Color = Color3.fromRGB(240, 200, 60), Spec = "Powers 4 Basic GPUs" },
+	{ Id = "Psu2", Name = "PSU 800W", Kind = "Psu", Cost = 120, Capacity = 800, Color = Color3.fromRGB(255, 150, 50), Spec = "Powers 4 Pro GPUs" },
+	{ Id = "Psu3", Name = "PSU 2000W", Kind = "Psu", Cost = 900, Capacity = 2000, Color = Color3.fromRGB(255, 80, 60), Spec = "Powers 4 Accelerators" },
+	{ Id = "Switch", Name = "Network Switch", Kind = "Switch", Cost = 25, Color = Color3.fromRGB(60, 190, 230), Spec = "4 ports + uplink" },
+} :: { Part }
+for _, gpu in Config.Gpus do
+	table.insert(Config.Parts, {
+		Id = gpu.Id,
+		Name = gpu.Name,
+		Kind = "Gpu",
+		Cost = gpu.Cost,
+		Color = gpu.Color,
+		Watts = gpu.Watts,
+		Spec = `+${gpu.Income}/s, {gpu.Watts}W`,
+	})
+end
+
+local partsById: { [string]: Part } = {}
+for _, part in Config.Parts do
+	partsById[part.Id] = part
+end
+
+function Config.GetPart(id: any): Part?
+	if type(id) ~= "string" then
+		return nil
+	end
+	return partsById[id]
+end
+
+-- Bays in a rack, top to bottom. Y is the bay centre relative to the rack
+-- body's centre; the rack front faces +Z.
+export type BayInfo = { Id: string, Kind: string, Y: number, Height: number }
+Config.Bays = {
+	{ Id = "G1", Kind = "Gpu", Y = 2.95, Height = 1.15 },
+	{ Id = "G2", Kind = "Gpu", Y = 1.65, Height = 1.15 },
+	{ Id = "G3", Kind = "Gpu", Y = 0.35, Height = 1.15 },
+	{ Id = "G4", Kind = "Gpu", Y = -0.95, Height = 1.15 },
+	{ Id = "Switch", Kind = "Switch", Y = -2.15, Height = 0.8 },
+	{ Id = "Psu", Kind = "Psu", Y = -3.1, Height = 0.9 },
+} :: { BayInfo }
+
+local baysById: { [string]: BayInfo } = {}
+for _, bay in Config.Bays do
+	baysById[bay.Id] = bay
+end
+
+function Config.GetBay(id: any): BayInfo?
+	if type(id) ~= "string" then
+		return nil
+	end
+	return baysById[id]
+end
+
+-- Sockets on the front of a rack. Cable is "Power", "Net" or "Patch".
+export type PortInfo = { Id: string, Bay: string, X: number, Cable: string, Index: number? }
+Config.Ports = {
+	{ Id = "Power", Bay = "Psu", X = -1.3, Cable = "Power" },
+	{ Id = "Uplink", Bay = "Switch", X = -1.3, Cable = "Net" },
+	{ Id = "S1", Bay = "Switch", X = 0.0, Cable = "Patch", Index = 1 },
+	{ Id = "S2", Bay = "Switch", X = 0.45, Cable = "Patch", Index = 2 },
+	{ Id = "S3", Bay = "Switch", X = 0.9, Cable = "Patch", Index = 3 },
+	{ Id = "S4", Bay = "Switch", X = 1.35, Cable = "Patch", Index = 4 },
+	{ Id = "G1", Bay = "G1", X = 1.35, Cable = "Patch" },
+	{ Id = "G2", Bay = "G2", X = 1.35, Cable = "Patch" },
+	{ Id = "G3", Bay = "G3", X = 1.35, Cable = "Patch" },
+	{ Id = "G4", Bay = "G4", X = 1.35, Cable = "Patch" },
+} :: { PortInfo }
+
+local portsById: { [string]: PortInfo } = {}
+for _, port in Config.Ports do
+	portsById[port.Id] = port
+end
+
+function Config.GetPort(id: any): PortInfo?
+	if type(id) ~= "string" then
+		return nil
+	end
+	return portsById[id]
+end
+
+Config.Build = {
+	Reach = 13, -- how close you must stand to work on something
+	SlideOut = 1.7, -- how far an unseated part sticks out of its bay
+	AssembleSteps = 4,
+	AssembleStepTime = 1.0, -- seconds of holding per step
+	PushTime = { Gpu = 1.1, Switch = 1.3, Psu = 1.6 },
+	PullTime = 1.0,
+	ReplugTime = 0.8,
+	PowerPerStud = 0.5, -- cable is sold by the stud: far racks cost more to wire
+	NetPerStud = 0.5,
+	PatchCost = 2,
+	MaxCableDrag = 260, -- a dragged cable snaps back past this
+	StockMax = 12, -- crates that fit on the delivery pallet
+	SellRefund = 0.5,
+	-- Plot-local (x, z) of the floor-standing fixtures
+	Depot = Vector3.new(-14, 0, 6),
+	Core = Vector3.new(0, 0, -6),
+	Breaker = Vector3.new(10, 0, -6),
+}
+
+-- What you can carry on your back at once
+Config.Packs = {
+	{ Tier = 1, Name = "Bare Hands", Cost = 0, Slots = 1 },
+	{ Tier = 2, Name = "Backpack", Cost = 150, Slots = 2 },
+	{ Tier = 3, Name = "Pack Frame", Cost = 2500, Slots = 4 },
+	{ Tier = 4, Name = "Exo-Frame", Cost = 40000, Slots = 8 },
+}
+
+export type BayState = { Id: string, Seated: boolean }
+export type Rack = {
+	Built: boolean,
+	Progress: number, -- assembly steps done while Built is false
+	Bays: { [string]: BayState }, -- bay id -> the part in it
+	Patch: { [string]: number }, -- GPU bay id -> switch port it is patched to
+	Power: number, -- 0 = no cable, 1 = cable run but unplugged, 2 = plugged in
+	Net: number,
+}
+
+function Config.NewRack(): Rack
+	return { Built = false, Progress = 0, Bays = {}, Patch = {}, Power = 0, Net = 0 }
+end
+
+-- The free rack every new player starts with: powered and networked, no GPUs.
+function Config.StarterRack(): Rack
+	return {
+		Built = true,
+		Progress = 0,
+		Bays = { Psu = { Id = "Psu1", Seated = true }, Switch = { Id = "Switch", Seated = true } },
+		Patch = {},
+		Power = 2,
+		Net = 2,
+	}
+end
+
+export type RackStatus = {
+	Online: boolean,
+	Text: string, -- what's wrong, or "" when online
+	Income: number,
+	Watts: number,
+	Capacity: number,
+}
+
+-- Is the GPU in this bay actually earning? (seated, patched, rack online is checked separately)
+function Config.GpuWorking(rack: Rack, bay: string): boolean
+	local state = rack.Bays[bay]
+	return state ~= nil and state.Seated and rack.Patch[bay] ~= nil
+end
+
+function Config.RackStatus(rack: Rack): RackStatus
+	local status: RackStatus = { Online = false, Text = "", Income = 0, Watts = 0, Capacity = 0 }
+	if not rack.Built then
+		status.Text = "ASSEMBLE ME"
+		return status
+	end
+	local psu = rack.Bays.Psu
+	local psuPart = if psu then partsById[psu.Id] else nil
+	status.Capacity = if psuPart and psuPart.Capacity then psuPart.Capacity else 0
+	local income = Config.Rack.BaseIncome
+	for _, bay in Config.Bays do
+		local state = rack.Bays[bay.Id]
+		local gpu = if bay.Kind == "Gpu" and state then gpusById[state.Id] else nil
+		if gpu and state and state.Seated then
+			status.Watts += gpu.Watts
+			if rack.Patch[bay.Id] then
+				income += gpu.Income
+			end
+		end
+	end
+	local switch = rack.Bays.Switch
+	if not psu then
+		status.Text = "NEEDS PSU"
+	elseif not psu.Seated then
+		status.Text = "PUSH IN PSU"
+	elseif rack.Power < 2 then
+		status.Text = "NO POWER"
+	elseif status.Watts > status.Capacity then
+		status.Text = `OVERLOAD {status.Watts}/{status.Capacity}W`
+	elseif not switch then
+		status.Text = "NEEDS SWITCH"
+	elseif not switch.Seated then
+		status.Text = "PUSH IN SWITCH"
+	elseif rack.Net < 2 then
+		status.Text = "NO NETWORK"
+	else
+		status.Online = true
+		status.Income = income
+	end
+	return status
+end
+
+-- Fixed cable runs along the floor, as plot-local points from the rack's port
+-- back to the breaker ("Power") or the network core ("Net"). Used for drawing
+-- the cable and for pricing it by length.
+local FLOOR_Y = 1.12
+function Config.PortPosition(slot: number, portId: string, seated: boolean): Vector3
+	local port = portsById[portId]
+	local bay = baysById[port.Bay]
+	local x, z = Config.SlotPosition(slot)
+	return Vector3.new(x + port.X, 5 + bay.Y, z + 1.66 + (if seated then 0 else Config.Build.SlideOut))
+end
+
+function Config.CableRoute(kind: string, slot: number): { Vector3 }
+	local x, z = Config.SlotPosition(slot)
+	local px = x - 1.3
+	if kind == "Power" then
+		local b = Config.Build.Breaker
+		return {
+			Vector3.new(px, FLOOR_Y, z + 2.6),
+			Vector3.new(1.6, FLOOR_Y, z + 2.6),
+			Vector3.new(1.6, FLOOR_Y, b.Z - 5),
+			Vector3.new(b.X, FLOOR_Y, b.Z - 5),
+			Vector3.new(b.X, FLOOR_Y, b.Z - 1.5),
+		}
+	end
+	local c = Config.Build.Core
+	return {
+		Vector3.new(px, FLOOR_Y + 0.06, z + 2.15),
+		Vector3.new(-0.6, FLOOR_Y + 0.06, z + 2.15),
+		Vector3.new(-0.6, FLOOR_Y + 0.06, c.Z - 2.3),
+	}
+end
+
+function Config.CableCost(kind: string, slot: number): number
+	local route = Config.CableRoute(kind, slot)
+	local length = 4 -- the drops at each end
+	for i = 2, #route do
+		length += (route[i] - route[i - 1]).Magnitude
+	end
+	local perStud = if kind == "Power" then Config.Build.PowerPerStud else Config.Build.NetPerStud
+	return math.ceil(length * perStud)
+end
 
 -- ── Defense ──────────────────────────────────────────────────────────────
 
@@ -132,8 +378,8 @@ Config.GnomeKinds = {
 } :: { GnomeKind }
 
 Config.Raid = {
-	FirstDelay = 45, -- seconds after you first own a GPU
-	Interval = 40, -- calm time between the end of a raid and the next one
+	FirstDelay = 90, -- seconds after you first own a GPU
+	Interval = 70, -- calm time between the end of a raid and the next one
 	WarningTime = 10, -- "raid incoming" countdown
 	MaxAlive = 40,
 	SpawnRadius = 175, -- deep in the fog
@@ -258,6 +504,11 @@ function Config.TurretBlocked(x: number, z: number, footprint: number, padCount:
 	if overlaps(x, z, half, half, 0, -6, 4.5, 3.5) or overlaps(x, z, half, half, 0, 14, 4, 4) then
 		return "Spot is taken"
 	end
+	-- Delivery pallet and breaker cabinet
+	local depot, breaker = Config.Build.Depot, Config.Build.Breaker
+	if overlaps(x, z, half, half, depot.X, depot.Z, 5.5, 4.5) or overlaps(x, z, half, half, breaker.X, breaker.Z, 3.5, 3) then
+		return "Spot is taken"
+	end
 	return nil
 end
 
@@ -265,8 +516,8 @@ end
 function Config.ComputePower(racks: { [string]: Rack }): number
 	local total = 0
 	for _, rack in racks do
-		for _, id in rack.Gpus do
-			local gpu = gpusById[id]
+		for _, state in rack.Bays do
+			local gpu = gpusById[state.Id]
 			if gpu then
 				total += gpu.Income
 			end
@@ -298,17 +549,7 @@ function Config.GnomeMultiplier(compute: number): number
 end
 
 function Config.RackIncome(rack: Rack): number
-	if not rack.Cabled then
-		return 0
-	end
-	local income = Config.Rack.BaseIncome
-	for _, id in rack.Gpus do
-		local gpu = gpusById[id]
-		if gpu then
-			income += gpu.Income
-		end
-	end
-	return income
+	return Config.RackStatus(rack).Income
 end
 
 return Config

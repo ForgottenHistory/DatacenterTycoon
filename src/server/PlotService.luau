@@ -1,5 +1,6 @@
 --!strict
--- Builds each player's endless warehouse and renders their racks, GPUs and cables.
+-- Builds each player's endless warehouse and renders everything in it: the
+-- delivery pallet and its crates, racks with their bays, parts, ports and cables.
 -- The tile grid lines are generated client-side around the camera
 -- (see client/Environment), so only gameplay pieces live here.
 
@@ -17,7 +18,9 @@ export type Plot = {
 	Model: Model,
 	Pads: { [string]: BasePart },
 	Racks: { [string]: Model },
-	SwitchAttachment: Attachment,
+	Stock: Folder,
+	CorePlug: Attachment,
+	BreakerPlug: Attachment,
 }
 
 local PlotService = {}
@@ -36,6 +39,21 @@ local COLORS = {
 	Online = Color3.fromRGB(60, 255, 110),
 	Offline = Color3.fromRGB(255, 60, 60),
 	Cable = Color3.fromRGB(40, 110, 230),
+	Power = Color3.fromRGB(255, 140, 40),
+	Amber = Color3.fromRGB(255, 170, 40),
+	Off = Color3.fromRGB(45, 45, 50),
+	Opening = Color3.fromRGB(10, 10, 12),
+	EmptyBay = Color3.fromRGB(44, 47, 56),
+	Cardboard = Color3.fromRGB(196, 160, 110),
+	Wood = Color3.fromRGB(150, 110, 70),
+}
+
+-- One colour per switch port, so you can trace a patch cable by eye
+local PATCH_COLORS = {
+	Color3.fromRGB(250, 210, 60),
+	Color3.fromRGB(90, 230, 120),
+	Color3.fromRGB(255, 110, 180),
+	Color3.fromRGB(235, 235, 240),
 }
 
 local plotsFolder = Instance.new("Folder")
@@ -58,12 +76,53 @@ local function makePart(name: string, size: Vector3, cframe: CFrame, color: Colo
 	return part
 end
 
-local function decor(part: BasePart)
+local function decor(part: BasePart): BasePart
 	part.CanCollide = false
 	part.CanQuery = false
 	part.CanTouch = false
 	part.CastShadow = false
+	return part
 end
+
+-- Clickable but walk-through
+local function target(part: BasePart, kind: string, owner: Player, slot: string): BasePart
+	part.CanCollide = false
+	part.CanTouch = false
+	part:SetAttribute("Kind", kind)
+	part:SetAttribute("Owner", owner.UserId)
+	part:SetAttribute("Slot", slot)
+	return part
+end
+
+local function sign(adornee: BasePart, text: string, color: Color3, offsetY: number)
+	local billboard = Instance.new("BillboardGui")
+	billboard.Size = UDim2.fromOffset(150, 26)
+	billboard.StudsOffset = Vector3.new(0, offsetY, 0)
+	billboard.MaxDistance = 90
+	billboard.Adornee = adornee
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBlack
+	label.TextScaled = true
+	label.TextStrokeTransparency = 0.3
+	label.TextColor3 = color
+	label.Text = text
+	label.Parent = billboard
+	billboard.Parent = adornee
+end
+
+-- A socket's attachment: its X axis points straight out of `face`, which is
+-- what Beam curves bend along.
+local function plug(part: BasePart, offset: CFrame): Attachment
+	local a = Instance.new("Attachment")
+	a.Name = "Plug"
+	a.CFrame = offset
+	a.Parent = part
+	return a
+end
+local OUT_FRONT = CFrame.Angles(0, -math.pi / 2, 0) -- X axis -> +Z
+local OUT_BACK = CFrame.Angles(0, math.pi / 2, 0) -- X axis -> -Z
 
 local function buildWarehouse(plot: Plot)
 	local o = plot.Origin
@@ -103,12 +162,39 @@ local function buildWarehouse(plot: Plot)
 		decor(port)
 		CollectionService:AddTag(port, "BlinkLed")
 	end
-	local coreAttachment = Instance.new("Attachment")
-	coreAttachment.Name = "CablePort"
-	-- Axis pointing up, so cables arc up out of the top
-	coreAttachment.CFrame = CFrame.new(0, 4.5, 0) * CFrame.Angles(0, 0, math.rad(90))
-	coreAttachment.Parent = core
-	plot.SwitchAttachment = coreAttachment
+	target(core, "Source", plot.Owner, "Core")
+	core.CanCollide = true
+	decor(makePart("Jacks", Vector3.new(2.4, 0.6, 0.1), core.CFrame * CFrame.new(-0.6, -3.3, -2.05), COLORS.Cable, Enum.Material.Neon, model))
+	plot.CorePlug = plug(core, CFrame.new(-0.6, -3.3, -2.05) * OUT_BACK)
+	sign(core, "NETWORK CORE", COLORS.Cable, 5.4)
+
+	-- Floor-standing breaker cabinet: every rack's power cable starts here
+	local b = Config.Build.Breaker
+	local breaker = makePart("Breaker", Vector3.new(4, 7, 2.5), o * CFrame.new(b.X, 1 + 3.5, b.Z), Color3.fromRGB(70, 72, 80), Enum.Material.Metal, model)
+	target(breaker, "Source", plot.Owner, "Breaker")
+	breaker.CanCollide = true
+	for i = 0, 4 do
+		decor(makePart("Stripe", Vector3.new(0.5, 0.5, 0.06), breaker.CFrame * CFrame.new(-1.4 + i * 0.7, 2.6, 1.28), if i % 2 == 0 then COLORS.PadLine else COLORS.RackBody, nil, model))
+	end
+	decor(makePart("Lever", Vector3.new(0.4, 1.2, 0.3), breaker.CFrame * CFrame.new(1.1, 0.6, 1.35), Color3.fromRGB(220, 50, 50), nil, model))
+	decor(makePart("Meter", Vector3.new(1.6, 1, 0.08), breaker.CFrame * CFrame.new(-0.7, 0.8, 1.28), COLORS.Online, Enum.Material.Neon, model))
+	decor(makePart("Outlets", Vector3.new(2.4, 0.6, 0.1), breaker.CFrame * CFrame.new(0, -2.5, -1.3), COLORS.Power, Enum.Material.Neon, model))
+	plot.BreakerPlug = plug(breaker, CFrame.new(0, -2.5, -1.3) * OUT_BACK)
+	sign(breaker, "POWER", COLORS.Power, 4.4)
+
+	-- Delivery pallet: everything you order lands here
+	local d = Config.Build.Depot
+	local pallet = makePart("Pallet", Vector3.new(9, 0.4, 7), o * CFrame.new(d.X, 1.2, d.Z), COLORS.Wood, Enum.Material.Wood, model)
+	target(pallet, "Depot", plot.Owner, "")
+	pallet.CanCollide = true
+	for i = -1, 1 do
+		decor(makePart("Skid", Vector3.new(9, 0.25, 0.8), pallet.CFrame * CFrame.new(0, -0.3, i * 2.8), COLORS.Wood, Enum.Material.Wood, model))
+	end
+	local pole = decor(makePart("SignPole", Vector3.new(0.3, 7, 0.3), o * CFrame.new(d.X - 5.2, 4.5, d.Z - 3.6), COLORS.RackFrame, Enum.Material.Metal, model))
+	sign(pole, "DELIVERIES", COLORS.PadLine, 3.9)
+	plot.Stock = Instance.new("Folder")
+	plot.Stock.Name = "Stock"
+	plot.Stock.Parent = model
 end
 
 local function makePad(plot: Plot, slot: string)
@@ -185,7 +271,9 @@ function PlotService.Create(owner: Player): Plot
 		Model = model,
 		Pads = {},
 		Racks = {},
-		SwitchAttachment = nil :: any,
+		Stock = nil :: any,
+		CorePlug = nil :: any,
+		BreakerPlug = nil :: any,
 	}
 	buildWarehouse(plot)
 	model.Parent = plotsFolder
@@ -203,6 +291,199 @@ function PlotService.SpawnCFrame(plot: Plot): CFrame
 	return plot.Origin * CFrame.new(0, 4, 14)
 end
 
+
+-- ── Crates ───────────────────────────────────────────────────────────────
+
+-- A boxed part, as it sits on the pallet or rides on your back.
+local function makeCrate(partId: string): Model
+	local part = Config.GetPart(partId)
+	local model = Instance.new("Model")
+	model.Name = "Crate"
+	local flat = part ~= nil and part.Kind == "Rack"
+	local size = if flat then Vector3.new(2, 0.7, 1.8) else Vector3.new(1.8, 1.1, 1.5)
+	local box = makePart("Box", size, CFrame.new(), COLORS.Cardboard, Enum.Material.Cardboard, model)
+	box.CanCollide = false
+	box.CanTouch = false
+	model.PrimaryPart = box
+	local color = if part then part.Color else COLORS.Blade
+	decor(makePart("Band", Vector3.new(size.X + 0.04, size.Y * 0.4, size.Z + 0.04), CFrame.new(), color, nil, model))
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Top
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.Parent = box
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBlack
+	label.TextScaled = true
+	label.TextColor3 = Color3.fromRGB(40, 30, 20)
+	label.Text = if part then part.Name else partId
+	label.Rotation = 90 -- reads the right way up from the spawn side of the pallet
+	label.Parent = gui
+	return model
+end
+
+local function palletSpot(plot: Plot, index: number): CFrame
+	local d = Config.Build.Depot
+	local col = (index - 1) % 4
+	local row = (index - 1) // 4
+	return plot.Origin * CFrame.new(d.X - 3.15 + col * 2.1, 1.4, d.Z - 2.1 + row * 2.1)
+end
+
+function PlotService.RenderStock(plot: Plot, stock: { string })
+	plot.Stock:ClearAllChildren()
+	for i, partId in stock do
+		local crate = makeCrate(partId)
+		local box = crate.PrimaryPart :: BasePart
+		crate:SetAttribute("Kind", "Crate")
+		crate:SetAttribute("Owner", plot.Owner.UserId)
+		crate:SetAttribute("Slot", tostring(i))
+		crate:SetAttribute("PartId", partId)
+		crate:PivotTo(palletSpot(plot, i) * CFrame.new(0, box.Size.Y / 2, 0))
+		crate.Parent = plot.Stock
+	end
+end
+
+-- The stack of boxes on the player's back.
+function PlotService.RenderCarry(character: Model?, carry: { string })
+	if not character then
+		return
+	end
+	local old = character:FindFirstChild("CarryStack")
+	if old then
+		old:Destroy()
+	end
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root or #carry == 0 then
+		return
+	end
+	local stack = Instance.new("Model")
+	stack.Name = "CarryStack"
+	local y = -1
+	for _, partId in carry do
+		local crate = makeCrate(partId)
+		crate:ScaleTo(0.55)
+		local box = crate.PrimaryPart :: BasePart
+		crate:PivotTo(root.CFrame * CFrame.new(0, y + box.Size.Y / 2, 0.55 + box.Size.Z / 2))
+		y += box.Size.Y + 0.03
+		for _, d in crate:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Anchored = false
+				d.Massless = true
+				d.CanCollide = false
+				d.CanQuery = false
+				d.CanTouch = false
+				local weld = Instance.new("WeldConstraint")
+				weld.Part0 = root
+				weld.Part1 = d
+				weld.Parent = d
+			end
+		end
+		crate.Parent = stack
+	end
+	stack.Parent = character
+end
+
+-- ── Racks ────────────────────────────────────────────────────────────────
+
+local function beam(a0: Attachment, a1: Attachment, color: Color3, width: number, curve0: number, curve1: number, parent: Instance): Beam
+	local b = Instance.new("Beam")
+	b.Attachment0 = a0
+	b.Attachment1 = a1
+	b.Color = ColorSequence.new(color)
+	b.Width0 = width
+	b.Width1 = width
+	b.Segments = 14
+	b.CurveSize0 = curve0
+	b.CurveSize1 = curve1
+	b.FaceCamera = true
+	b.LightInfluence = 0
+	b.Transparency = NumberSequence.new(0)
+	b.Parent = parent
+	return b
+end
+PlotService.Beam = beam
+
+local function billboard(adornee: BasePart, text: string, color: Color3)
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(170, 28)
+	gui.StudsOffset = Vector3.new(0, 5.5, 0)
+	gui.MaxDistance = 70
+	gui.Adornee = adornee
+	gui.Parent = adornee
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextScaled = true
+	label.TextStrokeTransparency = 0.3
+	label.Text = text
+	label.TextColor3 = color
+	label.Parent = gui
+end
+
+-- A flat-pack kit that grows into a frame as you assemble it
+local function renderKit(plot: Plot, model: Model, base: CFrame, rack: Config.Rack)
+	local steps = Config.Build.AssembleSteps
+	local hit = makePart("Body", Vector3.new(4, 8, 3), base * CFrame.new(0, 4, 0), COLORS.RackBody, nil, model)
+	hit.Transparency = 1
+	hit.CanCollide = false
+	hit.CanTouch = false
+	hit.CastShadow = false
+	model.PrimaryPart = hit
+	makePart("Box", Vector3.new(4.2, 0.6, 3.2), base * CFrame.new(0, 0.3, 0), COLORS.Cardboard, Enum.Material.Cardboard, model).CanQuery = false
+	local height = 8 * rack.Progress / steps
+	if height > 0 then
+		for _, sx in { -1, 1 } do
+			for _, sz in { -1, 1 } do
+				decor(makePart("Post", Vector3.new(0.3, height, 0.3), base * CFrame.new(sx * 1.85, 0.6 + height / 2, sz * 1.35), COLORS.RackFrame, Enum.Material.Metal, model))
+			end
+		end
+		for level = 1, rack.Progress do
+			local y = 0.6 + 8 * level / steps - 0.15
+			decor(makePart("Brace", Vector3.new(4, 0.2, 0.2), base * CFrame.new(0, y, -1.35), COLORS.RackFrame, Enum.Material.Metal, model))
+			decor(makePart("Brace", Vector3.new(4, 0.2, 0.2), base * CFrame.new(0, y, 1.35), COLORS.RackFrame, Enum.Material.Metal, model))
+		end
+	end
+	billboard(hit, `HOLD TO ASSEMBLE {rack.Progress}/{steps}`, COLORS.PadLine)
+end
+
+-- Draws a floor cable for `kind` ("Power"/"Net"). state 2 = plugged into
+-- `port`, state 1 = lying loose in front of the rack.
+local function renderRun(plot: Plot, model: Model, kind: string, slot: number, state: number, port: Attachment?)
+	local color = if kind == "Power" then COLORS.Power else COLORS.Cable
+	local route = Config.CableRoute(kind, slot)
+	local thickness = 0.2
+	local first: BasePart? = nil
+	for i = 2, #route do
+		local a = (plot.Origin * CFrame.new(route[i - 1])).Position
+		local b = (plot.Origin * CFrame.new(route[i])).Position
+		local length = (b - a).Magnitude
+		local seg = decor(makePart("Cable", Vector3.new(thickness, thickness, length + thickness), CFrame.lookAt((a + b) / 2, b), color, nil, model))
+		first = first or seg
+	end
+	-- Riser into the back of the core / breaker
+	local source = if kind == "Power" then plot.BreakerPlug else plot.CorePlug
+	local last = (plot.Origin * CFrame.new(route[#route])).Position
+	local top = Vector3.new(last.X, source.WorldPosition.Y, last.Z)
+	decor(makePart("Cable", Vector3.new(thickness, (top - last).Magnitude + thickness, thickness), CFrame.new((top + last) / 2), color, nil, model))
+	decor(makePart("Cable", Vector3.new(thickness, thickness, math.abs(source.WorldPosition.Z - top.Z) + thickness), CFrame.new((top + source.WorldPosition) / 2), color, nil, model))
+
+	local start = (plot.Origin * CFrame.new(route[1])).Position
+	if state == 2 and port and first then
+		local floorEnd = Instance.new("Attachment")
+		floorEnd.Name = "FloorEnd"
+		floorEnd.Parent = first
+		floorEnd.WorldCFrame = CFrame.new(start) * CFrame.Angles(0, 0, -math.pi / 2) -- X axis down
+		beam(port, floorEnd, color, thickness, 1.1, 1.4, first)
+	else
+		-- Unplugged: the connector lies on the floor waiting to be pushed back in
+		local loose = decor(makePart("LoosePlug", Vector3.new(0.4, 0.3, 0.7), CFrame.new(start + Vector3.new(0, 0.05, 0.4)) * CFrame.Angles(0, 0.5, 0), COLORS.Offline, Enum.Material.Neon, model))
+		CollectionService:AddTag(loose, "WarnBlink")
+	end
+end
+
 function PlotService.RenderRack(plot: Plot, slot: string, rack: Config.Rack)
 	local existing = plot.Racks[slot]
 	if existing then
@@ -214,15 +495,26 @@ function PlotService.RenderRack(plot: Plot, slot: string, rack: Config.Rack)
 	local pad = plot.Pads[slot]
 	hidePad(pad)
 
+	local status = Config.RackStatus(rack)
 	local model = Instance.new("Model")
 	model.Name = "Rack_" .. slot
 	model:SetAttribute("Kind", "Rack")
 	model:SetAttribute("Owner", plot.Owner.UserId)
 	model:SetAttribute("Slot", slot)
-	model:SetAttribute("Cabled", rack.Cabled)
+	model:SetAttribute("Built", rack.Built)
+	model:SetAttribute("Progress", rack.Progress)
+	model:SetAttribute("Online", status.Online)
 
-	-- Racks face +Z (toward spawn) so you see the blades as you walk the rows
+	-- Racks face +Z (toward spawn) so you see the bays as you walk the rows
 	local base = pad.CFrame * CFrame.new(0, -0.02, 0)
+	if not rack.Built then
+		renderKit(plot, model, base, rack)
+		model.Parent = plot.Model
+		plot.Racks[slot] = model
+		return
+	end
+
+	local owner = plot.Owner
 	local bodyCFrame = base * CFrame.new(0, 4, 0)
 	local body = makePart("Body", Vector3.new(4, 8, 3), bodyCFrame, COLORS.RackBody, Enum.Material.Metal, model)
 	model.PrimaryPart = body
@@ -233,75 +525,160 @@ function PlotService.RenderRack(plot: Plot, slot: string, rack: Config.Rack)
 	end
 	decor(makePart("Cap", Vector3.new(4.3, 0.3, 3.3), bodyCFrame * CFrame.new(0, 4.1, 0), COLORS.RackFrame, Enum.Material.Metal, model))
 	decor(makePart("Plinth", Vector3.new(4.3, 0.4, 3.3), bodyCFrame * CFrame.new(0, -3.85, 0), COLORS.RackFrame, Enum.Material.Metal, model))
+	decor(makePart("Status", Vector3.new(3.6, 0.15, 0.1), bodyCFrame * CFrame.new(0, 4.1, 1.67), if status.Online then COLORS.Online else COLORS.Offline, Enum.Material.Neon, model))
 
-	-- GPU blades: dark faceplate with a status strip in the GPU's colour
-	for i = 1, Config.Rack.GpuSlots do
-		local gpu = Config.GetGpu(rack.Gpus[i])
-		local y = 2.6 - (i - 1) * 1.5
-		decor(makePart("Blade" .. i, Vector3.new(3.4, 1.2, 0.15), bodyCFrame * CFrame.new(0, y, 1.55), COLORS.Blade, Enum.Material.Metal, model))
-		if gpu then
-			decor(makePart("Strip" .. i, Vector3.new(2.6, 0.18, 0.05), bodyCFrame * CFrame.new(-0.25, y - 0.3, 1.65), gpu.Color, Enum.Material.Neon, model))
-			local led = makePart("Led" .. i, Vector3.new(0.18, 0.18, 0.05), bodyCFrame * CFrame.new(1.35, y + 0.3, 1.65), COLORS.Online, Enum.Material.Neon, model)
-			decor(led)
-			if rack.Cabled then
-				CollectionService:AddTag(led, "BlinkLed")
+	local plugs: { [string]: Attachment } = {}
+	local idle = 0
+
+	for _, bay in Config.Bays do
+		local state = rack.Bays[bay.Id]
+		local h = bay.Height
+		-- The dark opening with its rails. Empty bays are click targets.
+		local opening = makePart("Opening_" .. bay.Id, Vector3.new(3.5, h - 0.06, 0.08), bodyCFrame * CFrame.new(0, bay.Y, 1.52), if state then COLORS.Opening else COLORS.EmptyBay, nil, model)
+		decor(makePart("Shelf", Vector3.new(3.6, 0.07, 0.14), bodyCFrame * CFrame.new(0, bay.Y + h / 2, 1.55), COLORS.RackFrame, Enum.Material.Metal, model))
+		for _, sx in { -1, 1 } do
+			decor(makePart("Rail", Vector3.new(0.08, h * 0.5, 0.06), bodyCFrame * CFrame.new(sx * 1.62, bay.Y, 1.58), COLORS.RackFrame, Enum.Material.Metal, model))
+		end
+		if not state then
+			target(opening, "Bay", owner, slot)
+			opening:SetAttribute("Bay", bay.Id)
+			opening:SetAttribute("PartId", "")
+			opening:SetAttribute("Seated", false)
+			continue
+		end
+		decor(opening)
+
+		local part = Config.GetPart(state.Id) :: Config.Part
+		local out = if state.Seated then 0 else Config.Build.SlideOut
+		local sledCFrame = bodyCFrame * CFrame.new(0, bay.Y, 0.34 + out)
+		local sled = Instance.new("Model")
+		sled.Name = "Bay_" .. bay.Id
+		sled:SetAttribute("Kind", "Bay")
+		sled:SetAttribute("Owner", owner.UserId)
+		sled:SetAttribute("Slot", slot)
+		sled:SetAttribute("Bay", bay.Id)
+		sled:SetAttribute("PartId", state.Id)
+		sled:SetAttribute("Seated", state.Seated)
+		CollectionService:AddTag(sled, "Sled")
+		local chassis = makePart("Sled", Vector3.new(3.4, h - 0.14, 2.6), sledCFrame, COLORS.Blade, Enum.Material.Metal, sled)
+		chassis.CanCollide = false
+		chassis.CanTouch = false
+		sled.PrimaryPart = chassis
+		local front = sledCFrame * CFrame.new(0, 0, 1.3)
+		-- A coloured lid, so a part sticking out of its bay is easy to spot
+		decor(makePart("Lid", Vector3.new(3.1, 0.05, 2.3), sledCFrame * CFrame.new(0, (h - 0.14) / 2, 0), part.Color:Lerp(Color3.new(0, 0, 0), 0.45), nil, sled))
+		decor(makePart("Handle", Vector3.new(1.1, 0.1, 0.22), front * CFrame.new(-0.45, h * 0.26, 0.1), COLORS.RackFrame, Enum.Material.Metal, sled))
+
+		local working = status.Online and state.Seated
+		if bay.Kind == "Gpu" then
+			working = working and rack.Patch[bay.Id] ~= nil
+			if not working then
+				idle += 1
 			end
+			decor(makePart("Strip", Vector3.new(1.9, 0.16, 0.05), front * CFrame.new(-0.35, -h * 0.24, 0.03), part.Color, Enum.Material.Neon, sled))
+		elseif bay.Kind == "Psu" then
+			local fan = decor(makePart("Fan", Vector3.new(0.06, 0.62, 0.62), front * CFrame.new(0.9, 0, 0.03) * CFrame.Angles(0, math.pi / 2, 0), COLORS.RackFrame, Enum.Material.Metal, sled)) :: Part
+			fan.Shape = Enum.PartType.Cylinder
+			decor(makePart("Strip", Vector3.new(0.9, 0.14, 0.05), front * CFrame.new(-0.2, -h * 0.24, 0.03), part.Color, Enum.Material.Neon, sled))
+		else
+			decor(makePart("Strip", Vector3.new(0.7, 0.12, 0.05), front * CFrame.new(-0.6, -h * 0.26, 0.03), part.Color, Enum.Material.Neon, sled))
+		end
+		local ledColor = if working then COLORS.Online elseif state.Seated then COLORS.Amber else COLORS.Off
+		local led = decor(makePart("Led", Vector3.new(0.18, 0.18, 0.05), front * CFrame.new(-1.5, h * 0.26, 0.03), ledColor, Enum.Material.Neon, sled))
+		if working then
+			CollectionService:AddTag(led, "BlinkLed")
+		end
+
+		-- Sockets on this part's faceplate
+		for _, port in Config.Ports do
+			if port.Bay == bay.Id then
+				local portState = 0
+				local color = Color3.fromRGB(150, 155, 165)
+				if port.Cable == "Power" then
+					portState = rack.Power
+					color = COLORS.Power
+				elseif port.Cable == "Net" then
+					portState = rack.Net
+					color = COLORS.Cable
+				elseif port.Index then
+					color = PATCH_COLORS[port.Index]
+					for _, used in rack.Patch do
+						if used == port.Index then
+							portState = 2
+						end
+					end
+				elseif rack.Patch[port.Id] then
+					portState = 2
+				end
+				local socket = makePart("Port_" .. port.Id, Vector3.new(0.4, 0.4, 0.12), front * CFrame.new(port.X, 0, 0.06), color, nil, sled)
+				target(socket, "Port", owner, slot)
+				socket:SetAttribute("Port", port.Id)
+				socket:SetAttribute("Cable", port.Cable)
+				socket:SetAttribute("State", portState)
+				decor(makePart("Hole", Vector3.new(0.2, 0.2, 0.04), front * CFrame.new(port.X, 0, 0.13), COLORS.Opening, nil, sled))
+				plugs[port.Id] = plug(socket, CFrame.new(0, 0, 0.08) * OUT_FRONT)
+			end
+		end
+		sled.Parent = model
+	end
+
+	-- Patch cables between GPU ports and switch ports. One end may be missing
+	-- (GPU stolen, switch pulled): the cable then dangles until it's back.
+	for bayId, index in rack.Patch do
+		local gpuPlug = plugs[bayId]
+		local switchPlug = plugs["S" .. index]
+		local color = PATCH_COLORS[index] or PATCH_COLORS[1]
+		if gpuPlug and switchPlug then
+			beam(gpuPlug, switchPlug, color, 0.11, 0.6, -0.6, body)
+		elseif gpuPlug or switchPlug then
+			local from = (gpuPlug or switchPlug) :: Attachment
+			local dangle = Instance.new("Attachment")
+			dangle.Name = "Dangle"
+			dangle.Parent = body
+			dangle.WorldCFrame = CFrame.new(from.WorldPosition + bodyCFrame:VectorToWorldSpace(Vector3.new(0.15, -1.1, 0.35))) * CFrame.Angles(0, 0, -math.pi / 2)
+			beam(from, dangle, color, 0.11, 0.5, 0.5, body)
 		end
 	end
 
-	-- Power/network status light on the cap
-	decor(makePart(
-		"Status",
-		Vector3.new(3.6, 0.15, 0.1),
-		bodyCFrame * CFrame.new(0, 3.75, 1.62),
-		if rack.Cabled then COLORS.Online else COLORS.Offline,
-		Enum.Material.Neon,
-		model
-	))
-
-	local billboard = Instance.new("BillboardGui")
-	billboard.Size = UDim2.fromOffset(130, 28)
-	billboard.StudsOffset = Vector3.new(0, 5.5, 0)
-	billboard.MaxDistance = 60
-	billboard.Adornee = body
-	billboard.Parent = body
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.TextScaled = true
-	label.TextStrokeTransparency = 0.3
-	if rack.Cabled then
-		label.Text = `+{Format.Money(Config.RackIncome(rack))}/s`
-		label.TextColor3 = COLORS.Online
-	else
-		label.Text = "NO NETWORK"
-		label.TextColor3 = COLORS.Offline
+	-- Power and network runs across the floor
+	local slotNumber = tonumber(slot) :: number
+	if rack.Power > 0 then
+		renderRun(plot, model, "Power", slotNumber, rack.Power, plugs.Power)
 	end
-	label.Parent = billboard
+	if rack.Net > 0 then
+		renderRun(plot, model, "Net", slotNumber, rack.Net, plugs.Uplink)
+	end
 
-	if rack.Cabled then
-		local port = Instance.new("Attachment")
-		port.Name = "CablePort"
-		-- Axis pointing up so the cable rises out of the rack top
-		port.CFrame = CFrame.new(0, 4.25, 0) * CFrame.Angles(0, 0, math.rad(90))
-		port.Parent = body
-		local cable = Instance.new("Beam")
-		cable.Name = "Cable"
-		cable.Attachment0 = port
-		cable.Attachment1 = plot.SwitchAttachment
-		cable.Color = ColorSequence.new(COLORS.Cable)
-		cable.Width0 = 0.25
-		cable.Width1 = 0.25
-		cable.Segments = 32
-		cable.CurveSize0 = 10
-		cable.CurveSize1 = -10 -- both ports point up; negative keeps the arc above the core
-		cable.FaceCamera = true
-		cable.Parent = body
+	if status.Online then
+		local text = `+{Format.Money(status.Income)}/s`
+		if idle > 0 then
+			billboard(body, `{text}  ({idle} GPU{if idle == 1 then "" else "s"} idle)`, COLORS.Amber)
+		else
+			billboard(body, text, COLORS.Online)
+		end
+	else
+		billboard(body, status.Text, COLORS.Offline)
 	end
 
 	model.Parent = plot.Model
 	plot.Racks[slot] = model
+end
+
+-- The attachment a cable plugs into: "Core", "Breaker", or a port on a rack.
+function PlotService.FindPlug(plot: Plot, where: string, portId: string?): Attachment?
+	if where == "Core" then
+		return plot.CorePlug
+	elseif where == "Breaker" then
+		return plot.BreakerPlug
+	end
+	local model = plot.Racks[where]
+	local socket = if model and portId then model:FindFirstChild("Port_" .. portId, true) else nil
+	return if socket then socket:FindFirstChild("Plug") :: Attachment? else nil
+end
+
+function PlotService.FindBay(plot: Plot, slot: string, bayId: string): Instance?
+	local model = plot.Racks[slot]
+	return if model then model:FindFirstChild("Bay_" .. bayId) else nil
 end
 
 return PlotService

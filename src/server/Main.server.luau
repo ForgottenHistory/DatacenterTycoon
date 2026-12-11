@@ -11,6 +11,7 @@ local PlotService = require(script.Parent.PlotService)
 local GnomeService = require(script.Parent.GnomeService)
 local CombatService = require(script.Parent.CombatService)
 local TurretService = require(script.Parent.TurretService)
+local BuildService = require(script.Parent.BuildService)
 
 local remotes = Instance.new("Folder")
 remotes.Name = "Remotes"
@@ -26,6 +27,9 @@ fxRemote.Parent = remotes
 local notifyRemote = Instance.new("RemoteEvent")
 notifyRemote.Name = "Notify"
 notifyRemote.Parent = remotes
+local holdRemote = Instance.new("RemoteEvent")
+holdRemote.Name = "Hold"
+holdRemote.Parent = remotes
 remotes.Parent = ReplicatedStorage
 
 type Session = {
@@ -38,6 +42,7 @@ type Session = {
 	LastShot: number,
 	Raid: GnomeService.Raid,
 	Defense: TurretService.Defense,
+	Hands: BuildService.Hands,
 }
 
 local sessions: { [Player]: Session } = {}
@@ -61,7 +66,7 @@ local function refresh(player: Player, session: Session)
 	player:SetAttribute("Cash", session.Data.Cash)
 	player:SetAttribute("Income", income)
 	player:SetAttribute("RackCount", countRacks(session.Data))
-	player:SetAttribute("RackCost", Config.NextRackCost(countRacks(session.Data)))
+	BuildService.Sync(session.Hands)
 	player:SetAttribute("PadCount", Config.PadCount(session.Data.Racks))
 	player:SetAttribute("TurretCount", TurretService.Count(session.Defense))
 	player:SetAttribute("WeaponTier", session.Data.WeaponTier)
@@ -112,79 +117,46 @@ end
 -- Each action returns (success, message)
 local actions: { [string]: (Session, string, any) -> (boolean, string?) } = {}
 
-function actions.PlaceRack(session, slot)
-	if not session.Plot.Pads[slot] then
-		return false, "Invalid spot"
-	end
-	if session.Data.Racks[slot] then
-		return false, "Spot already taken"
-	end
-	local ok, err = spend(session, Config.NextRackCost(countRacks(session.Data)))
-	if not ok then
-		return false, err
-	end
-	local rack = { Gpus = {}, Cabled = false }
-	session.Data.Racks[slot] = rack
-	PlotService.RenderRack(session.Plot, slot, rack)
-	PlotService.RefreshPads(session.Plot, session.Data.Racks)
-	return true, "Rack placed! Lay a cable to bring it online."
+-- Building is hands-on: see BuildService. (target, extra) mean different
+-- things per action; the client sends what it clicked.
+function actions.Order(session, partId)
+	return BuildService.Order(session.Hands, partId)
 end
 
-function actions.LayCable(session, slot)
-	local rack = session.Data.Racks[slot]
-	if not rack then
-		return false, "No rack there"
-	end
-	if rack.Cabled then
-		return false, "Already online"
-	end
-	local ok, err = spend(session, Config.CableCost)
-	if not ok then
-		return false, err
-	end
-	rack.Cabled = true
-	PlotService.RenderRack(session.Plot, slot, rack)
-	return true, "Rack online!"
+function actions.PickUp(session, index)
+	return BuildService.PickUp(session.Hands, index)
 end
 
-function actions.InstallGpu(session, slot, gpuId)
-	local rack = session.Data.Racks[slot]
-	if not rack then
-		return false, "No rack there"
-	end
-	local gpu = Config.GetGpu(gpuId)
-	if not gpu then
-		return false, "Unknown GPU"
-	end
+function actions.Drop(session)
+	return BuildService.Drop(session.Hands)
+end
 
-	local replaceIndex: number? = nil
-	if #rack.Gpus >= Config.Rack.GpuSlots then
-		-- Rack full: swap out the weakest card if this one is better
-		local lowestTier = math.huge
-		for i, id in rack.Gpus do
-			local existing = Config.GetGpu(id)
-			local tier = if existing then existing.Tier else 0
-			if tier < lowestTier then
-				lowestTier = tier
-				replaceIndex = i
-			end
-		end
-		if lowestTier >= gpu.Tier then
-			return false, "Rack full. Buy a better GPU to upgrade it."
-		end
-	end
+function actions.SetActive(session, index)
+	return BuildService.SetActive(session.Hands, index)
+end
 
-	local ok, err = spend(session, gpu.Cost)
-	if not ok then
-		return false, err
-	end
-	if replaceIndex then
-		rack.Gpus[replaceIndex] = gpu.Id
-	else
-		table.insert(rack.Gpus, gpu.Id)
-	end
-	PlotService.RenderRack(session.Plot, slot, rack)
-	return true, if replaceIndex then `Upgraded to {gpu.Name}!` else `{gpu.Name} installed!`
+function actions.SellCrate(session, index)
+	return BuildService.SellCrate(session.Hands, index)
+end
+
+function actions.BuyPack(session)
+	return BuildService.BuyPack(session.Hands)
+end
+
+function actions.PlaceKit(session, slot)
+	return BuildService.PlaceKit(session.Hands, slot)
+end
+
+function actions.Insert(session, slot, bay)
+	return BuildService.Insert(session.Hands, slot, bay)
+end
+
+function actions.Port(session, where, port)
+	return BuildService.Port(session.Hands, where, port)
+end
+
+function actions.DropCable(session)
+	return BuildService.DropCable(session.Hands)
 end
 
 function actions.PlaceTurret(session, typeId, at)
@@ -285,8 +257,8 @@ actionRemote.OnServerInvoke = function(player: Player, actionName: any, slot: an
 		return false, "Bad request"
 	end
 	local now = os.clock()
-	if now - session.LastAction < 0.15 then
-		return false, "Slow down!"
+	if now - session.LastAction < 0.1 then
+		return false, nil
 	end
 	session.LastAction = now
 
@@ -308,6 +280,7 @@ local function moveToPlot(player: Player, character: Model)
 	player:WaitForChild("Backpack", 5)
 	giveWeapon(player, session)
 	applyArmor(player, session)
+	BuildService.OnCharacter(session.Hands, character)
 end
 
 local function onPlayerAdded(player: Player)
@@ -337,6 +310,19 @@ local function onPlayerAdded(player: Player)
 		fxRemote:FireAllClients(kind, ...)
 	end
 	local defense = TurretService.New(player, plot.Origin, plot.Model, data.Turrets, fx)
+	local hands = BuildService.New(player, plot, data, {
+		Changed = function()
+			if session then
+				refresh(player, session)
+			end
+		end,
+		Notify = function(message, kind)
+			notifyRemote:FireClient(player, message, kind)
+		end,
+		HoldDone = function(key, again, message, ok)
+			holdRemote:FireClient(player, key, again, message, ok)
+		end,
+	})
 	local raid = GnomeService.Start({
 		Owner = player,
 		Origin = plot.Origin,
@@ -345,11 +331,11 @@ local function onPlayerAdded(player: Player)
 			return data.Racks
 		end,
 		RacksChanged = function(slot)
-			local rack = data.Racks[slot]
-			if rack then
-				PlotService.RenderRack(plot, slot, rack)
-			end
+			BuildService.Render(hands, slot)
 			refresh(player, session)
+		end,
+		StorePart = function(partId)
+			return BuildService.Store(hands, partId)
 		end,
 		AddCash = function(amount)
 			data.Cash += amount
@@ -380,6 +366,7 @@ local function onPlayerAdded(player: Player)
 		LastShot = 0,
 		Raid = raid,
 		Defense = defense,
+		Hands = hands,
 	}
 	sessions[player] = session
 	refresh(player, session)
@@ -388,6 +375,8 @@ local function onPlayerAdded(player: Player)
 		local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
 		if humanoid then
 			humanoid.Died:Connect(function()
+				BuildService.StopHold(hands)
+				BuildService.DropCable(hands)
 				task.wait(Players.RespawnTime)
 				if player.Parent and sessions[player] == session then
 					player:LoadCharacter()
@@ -422,6 +411,7 @@ Players.PlayerRemoving:Connect(function(player)
 	end
 	sessions[player] = nil
 	GnomeService.Stop(session.Raid) -- hands stolen GPUs back before saving
+	BuildService.Stop(session.Hands) -- carried parts go back on the pallet
 	TurretService.Stop(session.Defense)
 	PlotService.Destroy(session.Plot)
 	saveSession(player, session)
@@ -431,6 +421,7 @@ game:BindToClose(function()
 	local pending = 0
 	for player, session in sessions do
 		GnomeService.Stop(session.Raid)
+		BuildService.Stop(session.Hands)
 		pending += 1
 		task.spawn(function()
 			saveSession(player, session)
@@ -440,6 +431,19 @@ game:BindToClose(function()
 	local deadline = os.clock() + 25
 	while pending > 0 and os.clock() < deadline do
 		task.wait(0.1)
+	end
+end)
+
+-- Hold-to-work: assembling racks, pushing parts in, pulling them out
+holdRemote.OnServerEvent:Connect(function(player: Player, command: any, action: any, slot: any, bay: any)
+	local session = sessions[player]
+	if not session then
+		return
+	end
+	if command == "Start" then
+		BuildService.StartHold(session.Hands, action, slot, bay)
+	else
+		BuildService.StopHold(session.Hands)
 	end
 end)
 
@@ -487,7 +491,8 @@ end)
 
 -- Studio-only playtest helpers, callable from the command bar:
 --   game.ServerStorage.TycoonDebug:Invoke("Cash", 100000)
---   game.ServerStorage.TycoonDebug:Invoke("FillRacks", 6)   -- racks 2..n full of AI Accelerators
+--   game.ServerStorage.TycoonDebug:Invoke("FillRacks", 6)   -- racks 2..n built, wired and full of AI Accelerators
+--   game.ServerStorage.TycoonDebug:Invoke("Kit", 2)         -- a bare, unwired rack in slot n
 --   game.ServerStorage.TycoonDebug:Invoke("Raid")           -- next raid in a few seconds
 if game:GetService("RunService"):IsStudio() then
 	local debug = Instance.new("BindableFunction")
@@ -502,10 +507,22 @@ if game:GetService("RunService"):IsStudio() then
 			session.Data.Cash += tonumber(value) or 0
 		elseif command == "FillRacks" then
 			for i = 2, tonumber(value) or 4 do
-				local rack = { Gpus = { "Accel", "Accel", "Accel", "Accel" }, Cabled = true }
+				local rack = Config.StarterRack()
+				rack.Bays.Psu.Id = "Psu3"
+				for n = 1, Config.Rack.GpuSlots do
+					rack.Bays["G" .. n] = { Id = "Accel", Seated = true }
+					rack.Patch["G" .. n] = n
+				end
 				session.Data.Racks[tostring(i)] = rack
-				PlotService.RenderRack(session.Plot, tostring(i), rack)
+				BuildService.Render(session.Hands, tostring(i))
 			end
+			PlotService.RefreshPads(session.Plot, session.Data.Racks)
+		elseif command == "Kit" then
+			local slot = tostring(tonumber(value) or 2)
+			local rack = Config.NewRack()
+			rack.Built = true
+			session.Data.Racks[slot] = rack
+			BuildService.Render(session.Hands, slot)
 			PlotService.RefreshPads(session.Plot, session.Data.Racks)
 		elseif command == "Raid" then
 			session.Raid.NextAt = os.clock() + 2

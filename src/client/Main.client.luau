@@ -1,6 +1,6 @@
 --!strict
--- HUD, build toolbar, hover highlight, click-to-build, the gun, the raid
--- warning panel and the armory.
+-- HUD, toolbar, the parts catalog, hands-on building (click / hold on what
+-- you're pointing at), the gun, the raid warning panel and upgrades.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -19,7 +19,9 @@ local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local actionRemote = remotes:WaitForChild("Action") :: RemoteFunction
 local fireRemote = remotes:WaitForChild("Fire") :: RemoteEvent
 local notifyRemote = remotes:WaitForChild("Notify") :: RemoteEvent
+local holdRemote = remotes:WaitForChild("Hold") :: RemoteEvent
 local Fx = require(script.Parent:WaitForChild("Fx")) :: any
+local Sfx = require(script.Parent:WaitForChild("Sfx")) :: any
 
 local GUN_TOOL = "Blaster"
 
@@ -66,35 +68,15 @@ local tools: { Tool } = {
 		Hint = "Click (or hold) to shoot gnomes",
 	},
 	{
-		Id = "Rack",
-		Title = "Server Rack",
-		Action = "PlaceRack",
-		Target = "Pad",
-		Color = Color3.fromRGB(80, 170, 255),
-		Hint = "Click a glowing pad to place a rack",
-	},
-	{
-		Id = "Cable",
-		Title = "Network Cable",
-		Action = "LayCable",
-		Target = "Rack",
-		Cost = Config.CableCost,
-		Color = Color3.fromRGB(40, 110, 230),
-		Hint = "Click an offline rack to wire it to the network core",
+		Id = "Remove",
+		Title = "Remove",
+		Action = "Remove",
+		Target = "None",
+		Cost = 0,
+		Color = Color3.fromRGB(255, 150, 60),
+		Hint = "Hold click on an installed part to pull it out, or click a crate to return it",
 	},
 }
-for _, gpu in Config.Gpus do
-	table.insert(tools, {
-		Id = gpu.Id,
-		Title = gpu.Name,
-		Action = "InstallGpu",
-		Target = "Rack",
-		Extra = gpu.Id,
-		Cost = gpu.Cost,
-		Color = gpu.Color,
-		Hint = `Click a rack to install a {gpu.Name}. Full racks swap out their weakest card.`,
-	})
-end
 local buildToolCount = #tools
 
 for _, turret in Config.TurretTypes do
@@ -251,8 +233,8 @@ local hintLabel = make("TextLabel", {
 
 local toastLabel = make("TextLabel", {
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, 92),
-	Size = UDim2.fromOffset(500, 30),
+	Position = UDim2.new(0.5, 0, 0, 124),
+	Size = UDim2.fromOffset(700, 30),
 	BackgroundTransparency = 1,
 	Font = Enum.Font.GothamBold,
 	TextSize = 22,
@@ -297,6 +279,9 @@ local function updateButtons()
 		if tool.Id == "Gun" then
 			costLabel.Text = currentWeapon().Name
 			costLabel.TextColor3 = currentWeapon().Color
+		elseif tool.Id == "Remove" then
+			costLabel.Text = "Pull parts"
+			costLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
 		elseif tool.Id == "Upgrade" or tool.Id == "Sell" then
 			costLabel.Text = if tool.Id == "Upgrade" then "Lv up" else "50% back"
 			costLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
@@ -382,7 +367,16 @@ local function updateCash()
 end
 player:GetAttributeChangedSignal("Cash"):Connect(updateCash)
 player:GetAttributeChangedSignal("Income"):Connect(updateCash)
-player:GetAttributeChangedSignal("RackCost"):Connect(updateButtons)
+
+-- A ping when something you built starts earning
+local lastIncome = (player:GetAttribute("Income") :: number?) or 0
+player:GetAttributeChangedSignal("Income"):Connect(function()
+	local income = (player:GetAttribute("Income") :: number?) or 0
+	if income > lastIncome then
+		Sfx.Play("Online")
+	end
+	lastIncome = income
+end)
 updateCash()
 
 -- ── Targeting ────────────────────────────────────────────────────────────
@@ -423,7 +417,7 @@ end
 local hovered: Instance? = nil
 local highlight: Highlight? = nil
 
-local function setHover(target: Instance?)
+local function setHover(target: Instance?, color: Color3?)
 	if target == hovered and (target == nil or highlight ~= nil and highlight.Parent ~= nil) then
 		return
 	end
@@ -434,22 +428,356 @@ local function setHover(target: Instance?)
 	end
 	if target then
 		local h = Instance.new("Highlight")
-		h.FillColor = if currentTool then currentTool.Color else Color3.new(1, 1, 1)
-		h.FillTransparency = 0.6
+		h.FillColor = color or (if currentTool then currentTool.Color else Color3.new(1, 1, 1))
+		h.FillTransparency = if color then 0.75 else 0.6
+		h.DepthMode = Enum.HighlightDepthMode.Occluded
 		h.OutlineColor = Color3.new(1, 1, 1)
 		h.Parent = target
 		highlight = h
 	end
 end
 
+-- ── Hands-on building ────────────────────────────────────────────────────
+-- With no tool out (or the Remove tool), whatever you point at tells you what
+-- clicking or holding will do: pick up a crate, slot a part into a bay, hold
+-- to push it in, grab a cable end, plug it in...
+
+type Act = {
+	Key: string, -- identity, so a hold survives the rack being redrawn
+	Text: string,
+	Mode: string, -- "click", "hold" or "none"
+	Action: string?,
+	A: string?,
+	B: string?,
+	Duration: number?,
+}
+
+local GOOD = Color3.fromRGB(110, 255, 140)
+local KIND_NAMES = { Psu = "PSU", Switch = "Network Switch", Gpu = "GPU", Rack = "Rack Kit" }
+
+local function handsMode(): boolean
+	return currentTool == nil or currentTool.Id == "Remove"
+end
+
+local function carried(): { string }
+	local list = {}
+	for id in string.gmatch((player:GetAttribute("Carry") :: string?) or "", "[^,]+") do
+		table.insert(list, id)
+	end
+	return list
+end
+
+local function carriedOfKind(kind: string): any
+	local list = carried()
+	local active = Config.GetPart(list[(player:GetAttribute("CarryActive") :: number?) or 1])
+	if active and active.Kind == kind then
+		return active
+	end
+	for i = #list, 1, -1 do
+		local part = Config.GetPart(list[i])
+		if part and part.Kind == kind then
+			return part
+		end
+	end
+	return nil
+end
+
+local function info(text: string): Act
+	return { Key = "", Text = text, Mode = "none" }
+end
+
+local function resolve(inst: Instance): Act
+	local kind = inst:GetAttribute("Kind") :: string
+	local slot = (inst:GetAttribute("Slot") :: string?) or ""
+	local removing = currentTool ~= nil
+	local cable = (player:GetAttribute("Cable") :: string?) or ""
+	local cableFrom = (player:GetAttribute("CableFrom") :: string?) or ""
+
+	if kind == "Source" then
+		local wants = if slot == "Core" then "Net" else "Power"
+		local name = if slot == "Core" then "network" else "power"
+		if cable == "" then
+			return { Key = "Port|" .. slot, Text = `Click to grab a {name} cable`, Mode = "click", Action = "Port", A = slot, B = "" }
+		elseif cable ~= wants then
+			return info(`That's not a {name} cable`)
+		elseif cableFrom == slot .. "|" then
+			return { Key = "Port|" .. slot, Text = "Click to put the cable back", Mode = "click", Action = "Port", A = slot, B = "" }
+		end
+		local rackSlot = tonumber(string.match(cableFrom, "^(%d+)|"))
+		local cost = if rackSlot then Config.CableCost(wants, rackSlot) else 0
+		return { Key = "Port|" .. slot, Text = `Click to connect the {name} cable  ({Format.Money(cost)})`, Mode = "click", Action = "Port", A = slot, B = "" }
+	end
+
+	if kind == "Port" then
+		local portId = inst:GetAttribute("Port") :: string
+		local wants = inst:GetAttribute("Cable") :: string
+		local state = (inst:GetAttribute("State") :: number?) or 0
+		local key = `Port|{slot}|{portId}`
+		if wants == "Patch" then
+			if state == 2 then
+				return info("Patched in")
+			elseif cable == "" then
+				return { Key = key, Text = "Click to start a patch cable here", Mode = "click", Action = "Port", A = slot, B = portId }
+			elseif cable ~= "Patch" then
+				return info("Wrong cable for this port")
+			elseif cableFrom == `{slot}|{portId}` then
+				return { Key = key, Text = "Click to put the cable back", Mode = "click", Action = "Port", A = slot, B = portId }
+			end
+			return { Key = key, Text = `Click to plug in the patch cable  ({Format.Money(Config.Build.PatchCost)})`, Mode = "click", Action = "Port", A = slot, B = portId }
+		end
+		local name = if wants == "Power" then "power" else "network"
+		if state == 2 then
+			return info(if wants == "Power" then "Power connected" else "Uplink connected")
+		elseif state == 1 then
+			return { Key = `Replug|{slot}|{portId}`, Text = `Hold to plug the {name} cable back in`, Mode = "hold", Action = "Replug", A = slot, B = portId, Duration = Config.Build.ReplugTime }
+		elseif cable == "" then
+			local from = if wants == "Power" then "breaker cabinet" else "network core"
+			return { Key = key, Text = `Click to pull a {name} cable from here (then click the {from})`, Mode = "click", Action = "Port", A = slot, B = portId }
+		elseif cable ~= wants then
+			return info(`This port takes a {name} cable`)
+		elseif cableFrom == `{slot}|{portId}` then
+			return { Key = key, Text = "Click to put the cable back", Mode = "click", Action = "Port", A = slot, B = portId }
+		end
+		local cost = Config.CableCost(wants, tonumber(slot) or 1)
+		return { Key = key, Text = `Click to plug in the {name} cable  ({Format.Money(cost)})`, Mode = "click", Action = "Port", A = slot, B = portId }
+	end
+
+	if cable ~= "" then
+		return info("You're holding a cable. Click a matching port, or press Q to drop it.")
+	end
+
+	if kind == "Crate" then
+		local part = Config.GetPart(inst:GetAttribute("PartId"))
+		local name = if part then part.Name else "crate"
+		if removing then
+			return { Key = "SellCrate|" .. slot, Text = `Click to send the {name} back for a 50% refund`, Mode = "click", Action = "SellCrate", A = slot, B = "" }
+		end
+		local slots = (player:GetAttribute("CarrySlots") :: number?) or 1
+		if #carried() >= slots then
+			return info(`Hands full ({slots}/{slots}). Install what you're carrying, or upgrade your pack.`)
+		end
+		return { Key = "PickUp|" .. slot, Text = `Click to pick up the {name}`, Mode = "click", Action = "PickUp", A = slot, B = "" }
+	elseif kind == "Depot" then
+		if #carried() > 0 then
+			return { Key = "Drop", Text = "Click to put what you're carrying back on the pallet", Mode = "click", Action = "Drop", A = "", B = "" }
+		end
+		return info("Delivery pallet. Parts you order land here.")
+	elseif kind == "Pad" then
+		if carriedOfKind("Rack") then
+			return { Key = "PlaceKit|" .. slot, Text = "Click to set the Rack Kit down here", Mode = "click", Action = "PlaceKit", A = slot, B = "" }
+		end
+		return info("Empty rack spot. Order a Rack Kit and carry it here.")
+	elseif kind == "Rack" then
+		if inst:GetAttribute("Built") == false then
+			local step = ((inst:GetAttribute("Progress") :: number?) or 0) + 1
+			return { Key = "Assemble|" .. slot .. "|", Text = `Hold to assemble the rack  (step {step}/{Config.Build.AssembleSteps})`, Mode = "hold", Action = "Assemble", A = slot, B = "", Duration = Config.Build.AssembleStepTime }
+		end
+		return info("")
+	elseif kind == "Bay" then
+		local bayId = inst:GetAttribute("Bay") :: string
+		local bay = Config.GetBay(bayId)
+		local part = Config.GetPart(inst:GetAttribute("PartId"))
+		if not bay then
+			return info("")
+		end
+		if not part then
+			local have = carriedOfKind(bay.Kind)
+			if have and not removing then
+				return { Key = `Insert|{slot}|{bayId}`, Text = `Click to slot in the {have.Name}`, Mode = "click", Action = "Insert", A = slot, B = bayId }
+			end
+			return info(`Empty {KIND_NAMES[bay.Kind]} bay`)
+		end
+		if removing then
+			return { Key = `Pull|{slot}|{bayId}`, Text = `Hold to pull out the {part.Name}`, Mode = "hold", Action = "Pull", A = slot, B = bayId, Duration = Config.Build.PullTime }
+		elseif inst:GetAttribute("Seated") ~= true then
+			return { Key = `Push|{slot}|{bayId}`, Text = `Hold to push in the {part.Name}`, Mode = "hold", Action = "Push", A = slot, B = bayId, Duration = Config.Build.PushTime[bay.Kind] }
+		end
+		return info(`{part.Name}  ·  seated. (Remove tool pulls it out.)`)
+	end
+	return info("")
+end
+
+local handsParams = RaycastParams.new()
+handsParams.FilterType = Enum.RaycastFilterType.Exclude
+
+-- What the ray is pointing at and what using it would do
+local function handsHover(ray: Ray): (Act?, Instance?)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not character or not root then
+		return nil, nil
+	end
+	local ignore: { Instance } = { character, Fx.Folder() }
+	local grid = Workspace:FindFirstChild("TileGrid")
+	if grid then
+		table.insert(ignore, grid)
+	end
+	handsParams.FilterDescendantsInstances = ignore
+	local result = Workspace:Raycast(ray.Origin, ray.Direction * 300, handsParams)
+	local inst: Instance? = if result then result.Instance else nil
+	while inst and inst ~= Workspace do
+		if inst:GetAttribute("Kind") then
+			break
+		end
+		inst = inst.Parent
+	end
+	if not result or not inst or inst == Workspace or inst:GetAttribute("Owner") ~= player.UserId then
+		return nil, nil
+	end
+	local act = resolve(inst)
+	if act.Mode ~= "none" then
+		local away = result.Position - root.Position
+		if Vector3.new(away.X, 0, away.Z).Magnitude > Config.Build.Reach then
+			return info("Too far away. Walk closer."), inst
+		end
+	end
+	return act, inst
+end
+
+-- Progress bar for hold actions
+local holdBar = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -204),
+	Size = UDim2.fromOffset(280, 12),
+	BackgroundColor3 = Color3.fromRGB(20, 22, 28),
+	BackgroundTransparency = 0.2,
+	Visible = false,
+	Parent = gui,
+}, { corner(6) })
+local holdFill = make("Frame", {
+	Size = UDim2.fromScale(0, 1),
+	BackgroundColor3 = GOOD,
+	BorderSizePixel = 0,
+	Parent = holdBar,
+}, { corner(6) })
+
+type Holding = { Act: Act, Start: number, LostAt: number? }
+local holding: Holding? = nil
+local hoverAct: Act? = nil
+local pointerDown = false
+
+local function stopHold()
+	if holding then
+		holding = nil
+		holdBar.Visible = false
+		holdRemote:FireServer("Stop")
+	end
+end
+
+local function startHold(act: Act)
+	holding = { Act = act, Start = os.clock() }
+	holdFill.Size = UDim2.fromScale(0, 1)
+	holdBar.Visible = true
+	holdRemote:FireServer("Start", act.Action, act.A, act.B)
+end
+
+holdRemote.OnClientEvent:Connect(function(key: string, again: boolean, message: string?, ok: boolean)
+	if message then
+		toast(message, ok)
+	end
+	if ok then
+		Sfx.Play(if again then "Slot" else "Seat")
+	end
+	local h = holding
+	if h and h.Act.Key == key then
+		if again and pointerDown then
+			h.Start = os.clock() -- next assembly step is already running on the server
+		else
+			holding = nil
+			holdBar.Visible = false
+			if again then
+				holdRemote:FireServer("Stop")
+			end
+		end
+	end
+end)
+
+local handsBusy = false
+local function handsClick(ray: Ray)
+	local act = handsHover(ray)
+	if not act then
+		return
+	end
+	if act.Mode == "none" then
+		if act.Text ~= "" then
+			toast(act.Text, false)
+		end
+		return
+	end
+	if act.Mode == "hold" then
+		startHold(act)
+		return
+	end
+	if handsBusy then
+		return
+	end
+	handsBusy = true
+	local ok, success, message = pcall(function()
+		return actionRemote:InvokeServer(act.Action, act.A or "", act.B or "")
+	end)
+	handsBusy = false
+	if ok then
+		if success then
+			local action = act.Action
+			if action == "Port" then
+				Sfx.Play(if message then "Seat" else "Grab") -- a message means the far end just went in
+			elseif action == "Insert" or action == "PlaceKit" then
+				Sfx.Play("Slot")
+			else
+				Sfx.Play("Pick")
+			end
+		end
+		toast(message, success)
+	else
+		toast("Connection hiccup, try again", false)
+	end
+end
+
 RunService.RenderStepped:Connect(function()
-	if not currentTool or not UserInputService.MouseEnabled then
+	local h = holding
+	if h then
+		if not pointerDown then
+			stopHold()
+		else
+			local now = os.clock()
+			if UserInputService.MouseEnabled then
+				-- Let go if the pointer slides off (with a moment of grace: the rack is redrawn mid-hold)
+				if hoverAct and hoverAct.Key == h.Act.Key then
+					h.LostAt = nil
+				elseif not h.LostAt then
+					h.LostAt = now
+				elseif now - h.LostAt > 0.4 then
+					stopHold()
+				end
+			end
+			holdFill.Size = UDim2.fromScale(math.clamp((now - h.Start) / (h.Act.Duration or 1), 0, 1), 1)
+		end
+	end
+
+	if not UserInputService.MouseEnabled then
 		setHover(nil)
 		return
 	end
 	local camera = Workspace.CurrentCamera
 	local mouse = UserInputService:GetMouseLocation()
-	setHover(findTarget(camera:ViewportPointToRay(mouse.X, mouse.Y)))
+	local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
+	if handsMode() then
+		local act, target = handsHover(ray)
+		hoverAct = act
+		setHover(if act and act.Mode ~= "none" then target else nil, GOOD)
+		local text = if act then act.Text else ""
+		if text == "" and currentTool then
+			text = `{currentTool.Hint}   (Q to cancel)`
+		end
+		hintLabel.Text = text
+		return
+	end
+	hoverAct = nil
+	if not currentTool then
+		setHover(nil)
+		return
+	end
+	setHover(findTarget(ray))
 end)
 
 -- ── Gun ──────────────────────────────────────────────────────────────────
@@ -702,6 +1030,10 @@ end)
 
 local busy = false
 local function tryBuildAt(screenPos: Vector3)
+	if handsMode() then
+		handsClick(Workspace.CurrentCamera:ScreenPointToRay(screenPos.X, screenPos.Y))
+		return
+	end
 	local tool = currentTool
 	if not tool or busy then
 		return
@@ -736,6 +1068,17 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		return
 	end
 	if input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.Escape then
+		if (player:GetAttribute("Cable") :: string?) ~= "" and player:GetAttribute("Cable") ~= nil then
+			task.spawn(function()
+				local ok, success, message = pcall(function()
+					return actionRemote:InvokeServer("DropCable", "", "")
+				end)
+				if ok then
+					toast(message, success)
+				end
+			end)
+			return
+		end
 		selectTool(nil)
 		return
 	end
@@ -756,6 +1099,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		firing = true
 	end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		pointerDown = true
 		tryBuildAt(input.Position)
 	end
 end)
@@ -763,6 +1107,9 @@ end)
 UserInputService.InputEnded:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
 		firing = false
+	end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		pointerDown = false
 	end
 end)
 
@@ -865,7 +1212,7 @@ task.spawn(function()
 			end
 		end
 		-- Grab the gun when a raid kicks off, unless you're mid-build
-		if state == "Active" and lastRaidState ~= "Active" and currentTool == nil then
+		if state == "Active" and lastRaidState ~= "Active" and currentTool == nil and not pointerDown then
 			selectTool(tools[1])
 		end
 		lastRaidState = state
@@ -878,7 +1225,7 @@ end)
 local armory = make("Frame", {
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -12, 0.5, 0),
-	Size = UDim2.fromOffset(230, 196),
+	Size = UDim2.fromOffset(230, 272),
 	BackgroundColor3 = Color3.fromRGB(20, 22, 28),
 	BackgroundTransparency = 0.15,
 	Parent = gui,
@@ -891,7 +1238,7 @@ make("TextLabel", {
 	TextScaled = true,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	TextColor3 = Color3.new(1, 1, 1),
-	Text = "ARMORY",
+	Text = "UPGRADES",
 	Parent = armory,
 })
 
@@ -946,6 +1293,9 @@ end)
 upgradeRow(116, Config.Armor, "ArmorTier", "BuyArmor", function(a)
 	return `{a.MaxHealth} HP`
 end)
+upgradeRow(192, Config.Packs, "PackTier", "BuyPack", function(p)
+	return `carry {p.Slots} part{if p.Slots == 1 then "" else "s"}`
+end)
 
 local function updateArmory()
 	local cash = (player:GetAttribute("Cash") :: number?) or 0
@@ -971,6 +1321,217 @@ player:GetAttributeChangedSignal("WeaponTier"):Connect(function()
 	updateButtons()
 end)
 player:GetAttributeChangedSignal("ArmorTier"):Connect(updateArmory)
+player:GetAttributeChangedSignal("PackTier"):Connect(updateArmory)
 updateArmory()
+
+-- ── Parts catalog ────────────────────────────────────────────────────────
+
+local catalog = make("Frame", {
+	Position = UDim2.fromOffset(12, 138),
+	Size = UDim2.fromOffset(240, 50 + #Config.Parts * 34),
+	BackgroundColor3 = Color3.fromRGB(20, 22, 28),
+	BackgroundTransparency = 0.15,
+	Parent = gui,
+}, { corner(12) })
+make("TextLabel", {
+	Size = UDim2.new(1, -20, 0, 20),
+	Position = UDim2.fromOffset(10, 6),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBlack,
+	TextScaled = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextColor3 = Color3.new(1, 1, 1),
+	Text = "ORDER PARTS",
+	Parent = catalog,
+})
+local stockLabel = make("TextLabel", {
+	Size = UDim2.new(1, -20, 0, 14),
+	Position = UDim2.fromOffset(10, 27),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.Gotham,
+	TextSize = 12,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextColor3 = Color3.fromRGB(170, 170, 180),
+	Text = "",
+	Parent = catalog,
+})
+
+local priceLabels: { [string]: TextLabel } = {}
+for i, part in Config.Parts do
+	local row = make("TextButton", {
+		Position = UDim2.fromOffset(8, 12 + i * 34),
+		Size = UDim2.new(1, -16, 0, 30),
+		BackgroundColor3 = Color3.fromRGB(38, 41, 50),
+		AutoButtonColor = true,
+		Text = "",
+		Parent = catalog,
+	}, {
+		corner(6),
+		make("Frame", { Size = UDim2.new(0, 4, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundColor3 = part.Color, BorderSizePixel = 0 }, { corner(2) }),
+		make("TextLabel", {
+			Position = UDim2.fromOffset(14, 2),
+			Size = UDim2.new(1, -76, 0, 15),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = Color3.new(1, 1, 1),
+			Text = part.Name,
+		}),
+		make("TextLabel", {
+			Position = UDim2.fromOffset(14, 16),
+			Size = UDim2.new(1, -76, 0, 12),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.Gotham,
+			TextSize = 11,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = Color3.fromRGB(170, 170, 180),
+			Text = part.Spec,
+		}),
+	})
+	priceLabels[part.Id] = make("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.fromOffset(58, 18),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBlack,
+		TextSize = 14,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Text = "",
+		Parent = row,
+	})
+	row.Activated:Connect(function()
+		if busy then
+			return
+		end
+		busy = true
+		local ok, success, message = pcall(function()
+			return actionRemote:InvokeServer("Order", part.Id, "")
+		end)
+		busy = false
+		if ok then
+			if success then
+				Sfx.Play("Pick")
+			end
+			toast(message, success)
+		else
+			toast("Connection hiccup, try again", false)
+		end
+	end)
+end
+
+local function updateCatalog()
+	local cash = (player:GetAttribute("Cash") :: number?) or 0
+	for _, part in Config.Parts do
+		local cost = if part.Kind == "Rack" then (player:GetAttribute("RackCost") :: number?) or 0 else part.Cost
+		local label = priceLabels[part.Id]
+		label.Text = Format.Money(cost)
+		label.TextColor3 = if cash >= cost then Color3.fromRGB(110, 255, 140) else Color3.fromRGB(255, 110, 110)
+	end
+	local stock = (player:GetAttribute("StockCount") :: number?) or 0
+	stockLabel.Text = `Lands on the pallet  ·  {stock}/{Config.Build.StockMax} crates`
+end
+player:GetAttributeChangedSignal("Cash"):Connect(updateCatalog)
+player:GetAttributeChangedSignal("RackCost"):Connect(updateCatalog)
+player:GetAttributeChangedSignal("StockCount"):Connect(updateCatalog)
+updateCatalog()
+
+-- ── What you're carrying ─────────────────────────────────────────────────
+
+local carryPanel = make("Frame", {
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.new(0, 12, 1, -12),
+	Size = UDim2.fromOffset(240, 30),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	BackgroundColor3 = Color3.fromRGB(20, 22, 28),
+	BackgroundTransparency = 0.15,
+	Parent = gui,
+}, {
+	corner(12),
+	make("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
+	make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }),
+})
+local carryTitle = make("TextLabel", {
+	LayoutOrder = 0,
+	Size = UDim2.new(1, 0, 0, 16),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBlack,
+	TextSize = 14,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextColor3 = Color3.new(1, 1, 1),
+	Text = "",
+	Parent = carryPanel,
+})
+
+local CABLE_LABELS = { Power = "Power cable", Net = "Network cable", Patch = "Patch cable" }
+local function updateCarry()
+	for _, child in carryPanel:GetChildren() do
+		if child:IsA("GuiObject") and child ~= carryTitle then
+			child:Destroy()
+		end
+	end
+	local list = carried()
+	local slots = (player:GetAttribute("CarrySlots") :: number?) or 1
+	local active = (player:GetAttribute("CarryActive") :: number?) or 1
+	carryTitle.Text = `CARRYING {#list}/{slots}`
+	for i, id in list do
+		local part = Config.GetPart(id)
+		local chip = make("TextButton", {
+			LayoutOrder = i,
+			Size = UDim2.new(1, 0, 0, 24),
+			BackgroundColor3 = if i == active then Color3.fromRGB(55, 60, 75) else Color3.fromRGB(38, 41, 50),
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextColor3 = if part then part.Color else Color3.new(1, 1, 1),
+			Text = (if part then part.Name else id) .. (if i == active and #list > 1 then "   (next to install)" else ""),
+			Parent = carryPanel,
+		}, { corner(6) })
+		chip.Activated:Connect(function()
+			pcall(function()
+				actionRemote:InvokeServer("SetActive", tostring(i), "")
+			end)
+		end)
+	end
+	local cable = (player:GetAttribute("Cable") :: string?) or ""
+	if cable ~= "" then
+		make("TextLabel", {
+			LayoutOrder = 100,
+			Size = UDim2.new(1, 0, 0, 24),
+			BackgroundColor3 = Color3.fromRGB(60, 50, 30),
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextColor3 = Color3.fromRGB(255, 200, 90),
+			Text = `{CABLE_LABELS[cable] or "Cable"} in hand  (Q to drop)`,
+			Parent = carryPanel,
+		}, { corner(6) })
+	end
+end
+for _, attribute in { "Carry", "CarryActive", "CarrySlots", "Cable" } do
+	player:GetAttributeChangedSignal(attribute):Connect(updateCarry)
+end
+updateCarry()
+
+-- ── Guide: the next step, always on screen ───────────────────────────────
+
+local guideLabel = make("TextLabel", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 88),
+	Size = UDim2.fromOffset(0, 28),
+	AutomaticSize = Enum.AutomaticSize.X,
+	BackgroundColor3 = Color3.fromRGB(20, 22, 28),
+	BackgroundTransparency = 0.15,
+	Font = Enum.Font.GothamBold,
+	TextSize = 15,
+	TextColor3 = Color3.fromRGB(255, 220, 110),
+	Text = "",
+	Parent = gui,
+}, { corner(8), make("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }) })
+local function updateGuide()
+	local text = (player:GetAttribute("Guide") :: string?) or ""
+	guideLabel.Text = "NEXT:  " .. text
+	guideLabel.Visible = text ~= ""
+end
+player:GetAttributeChangedSignal("Guide"):Connect(updateGuide)
+updateGuide()
 
 updateButtons()

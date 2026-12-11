@@ -1,0 +1,859 @@
+--!strict
+-- Hands-on server building: ordering parts to the pallet, carrying them,
+-- slotting them into bays, hold-to-push / pull / assemble, and running cables.
+-- Everything here is validated on the server; the client only asks.
+
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Format = require(ReplicatedStorage.Shared.Format)
+local DataService = require(script.Parent.DataService)
+local PlotService = require(script.Parent.PlotService)
+
+local B = Config.Build
+
+export type Cable = { Kind: string, Where: string, Port: string, Role: string }
+type Hold = { Action: string, Slot: string, Bay: string, Key: string, Token: number, SlideStart: number?, SlideDuration: number?, SlideTo: number? }
+
+export type Hooks = {
+	Changed: () -> (), -- money/attributes need refreshing
+	Notify: (message: string, kind: string) -> (),
+	HoldDone: (key: string, again: boolean, message: string?, ok: boolean) -> (),
+}
+
+export type Hands = {
+	Owner: Player,
+	Plot: PlotService.Plot,
+	Data: DataService.PlayerData,
+	Hooks: Hooks,
+	Carry: { string },
+	Active: number,
+	Cable: Cable?,
+	LiveBeam: Beam?,
+	LiveEnd: Attachment?,
+	Hold: Hold?,
+	Token: number,
+	Running: boolean,
+}
+
+local BuildService = {}
+local allHands: { [Hands]: boolean } = {}
+
+-- ── Helpers ──────────────────────────────────────────────────────────────
+
+local function rootOf(h: Hands): BasePart?
+	local character = h.Owner.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not character or not humanoid or humanoid.Health <= 0 then
+		return nil
+	end
+	return character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+local function wherePosition(h: Hands, where: string): Vector3?
+	local o = h.Plot.Origin
+	if where == "Core" then
+		return (o * CFrame.new(B.Core.X, 3, B.Core.Z)).Position
+	elseif where == "Breaker" then
+		return (o * CFrame.new(B.Breaker.X, 3, B.Breaker.Z)).Position
+	elseif where == "Depot" then
+		return (o * CFrame.new(B.Depot.X, 3, B.Depot.Z)).Position
+	end
+	local slot = tonumber(where)
+	if not slot or slot % 1 ~= 0 or slot < 1 or slot > Config.MaxRacks then
+		return nil
+	end
+	local x, z = Config.SlotPosition(slot)
+	return (o * CFrame.new(x, 3, z + 1.5)).Position
+end
+
+local function near(h: Hands, where: string, extra: number?): boolean
+	local root = rootOf(h)
+	local pos = wherePosition(h, where)
+	if not root or not pos then
+		return false
+	end
+	local d = root.Position - pos
+	return Vector3.new(d.X, 0, d.Z).Magnitude <= B.Reach + 4 + (extra or 0)
+end
+
+local function spend(h: Hands, cost: number): (boolean, string?)
+	if h.Data.Cash < cost then
+		return false, `Need {Format.Money(cost)}`
+	end
+	h.Data.Cash -= cost
+	return true
+end
+
+local function slots(h: Hands): number
+	return Config.Packs[h.Data.PackTier].Slots
+end
+
+local function countRacks(h: Hands): number
+	local n = 0
+	for _ in h.Data.Racks do
+		n += 1
+	end
+	for _, id in h.Data.Stock do
+		if id == "RackKit" then
+			n += 1
+		end
+	end
+	for _, id in h.Carry do
+		if id == "RackKit" then
+			n += 1
+		end
+	end
+	return n
+end
+
+function BuildService.RackCost(h: Hands): number
+	return Config.NextRackCost(countRacks(h))
+end
+
+-- Index of a carried part of this kind: the active one if it fits, else the newest
+local function findCarried(h: Hands, kind: string): number?
+	local active = Config.GetPart(h.Carry[h.Active])
+	if active and active.Kind == kind then
+		return h.Active
+	end
+	for i = #h.Carry, 1, -1 do
+		local part = Config.GetPart(h.Carry[i])
+		if part and part.Kind == kind then
+			return i
+		end
+	end
+	return nil
+end
+
+local function takeCarried(h: Hands, index: number): string
+	local id = table.remove(h.Carry, index) :: string
+	h.Active = math.clamp(h.Active, 1, math.max(#h.Carry, 1))
+	return id
+end
+
+local function has(list: { string }, kind: string): boolean
+	for _, id in list do
+		local part = Config.GetPart(id)
+		if part and part.Kind == kind then
+			return true
+		end
+	end
+	return false
+end
+
+-- ── Guide: the next thing to do, shown under the cash display ────────────
+
+local KIND_NAMES = { Psu = "PSU", Switch = "Network Switch", Gpu = "GPU", Rack = "Rack Kit" }
+local BAY_NAMES = { Psu = "the bottom bay", Switch = "the bay above the PSU", Gpu = "one of the top four bays" }
+
+local function fetchStep(h: Hands, kind: string, into: string?): string
+	local name = KIND_NAMES[kind]
+	if has(h.Carry, kind) then
+		return if into then `Click {into} of the rack to slot in the {name}` else "Click a yellow floor pad to set down the Rack Kit"
+	elseif has(h.Data.Stock, kind) then
+		return `Pick up the {name} from the delivery pallet`
+	end
+	return `Order a {name} from the parts list`
+end
+
+local function guide(h: Hands): string
+	local cable = h.Cable
+	if cable then
+		if cable.Kind == "Power" then
+			return if cable.Role == "Source" then "Carry the power cable to a rack and click its orange power inlet" else "Carry the cable to the breaker cabinet and click it"
+		elseif cable.Kind == "Net" then
+			return if cable.Role == "Source" then "Carry the network cable to a rack and click its blue uplink port" else "Carry the cable to the network core and click it"
+		end
+		return if cable.Role == "A" then "Click a free port on this rack's switch" else "Click the data port on a GPU in this rack"
+	end
+	local empty = false -- some finished rack has no GPUs yet
+	local ordered = {}
+	for slot in h.Data.Racks do
+		table.insert(ordered, tonumber(slot) :: number)
+	end
+	table.sort(ordered)
+	for _, n in ordered do
+		local rack = h.Data.Racks[tostring(n)]
+		if not rack.Built then
+			return "Hold click on the rack kit to assemble it"
+		end
+		local psu, switch = rack.Bays.Psu, rack.Bays.Switch
+		if not psu then
+			return fetchStep(h, "Psu", BAY_NAMES.Psu)
+		elseif not psu.Seated then
+			return "Hold click on the PSU to push it in"
+		elseif rack.Power == 0 then
+			return "Click the breaker cabinet to grab a power cable, then click the PSU's orange inlet"
+		elseif rack.Power == 1 then
+			return "Hold click on the PSU's power inlet to plug the cable back in"
+		elseif not switch then
+			return fetchStep(h, "Switch", BAY_NAMES.Switch)
+		elseif not switch.Seated then
+			return "Hold click on the switch to push it in"
+		elseif rack.Net == 0 then
+			return "Click the network core to grab a cable, then click the switch's blue uplink port"
+		elseif rack.Net == 1 then
+			return "Hold click on the switch's uplink port to plug the cable back in"
+		end
+		local gpus = 0
+		for _, bay in Config.Bays do
+			local state = rack.Bays[bay.Id]
+			if bay.Kind == "Gpu" and state then
+				gpus += 1
+				if not state.Seated then
+					return "Hold click on the GPU to push it in"
+				elseif not rack.Patch[bay.Id] then
+					return "Click the GPU's data port, then a free switch port, to patch it in"
+				end
+			end
+		end
+		local status = Config.RackStatus(rack)
+		if status.Watts > status.Capacity then
+			return "Rack overloaded! Swap in a bigger PSU or pull a GPU (Remove tool)"
+		end
+		if gpus == 0 then
+			empty = true
+		end
+	end
+	if has(h.Carry, "Rack") or has(h.Data.Stock, "Rack") then
+		return fetchStep(h, "Rack", nil)
+	end
+	if empty then
+		return fetchStep(h, "Gpu", BAY_NAMES.Gpu)
+	end
+	return "All racks running. Fill empty bays with GPUs or order a Rack Kit to expand."
+end
+
+-- ── Live cable in the player's hand ──────────────────────────────────────
+
+local CABLE_COLORS = {
+	Power = Color3.fromRGB(255, 140, 40),
+	Net = Color3.fromRGB(40, 110, 230),
+	Patch = Color3.fromRGB(235, 235, 240),
+}
+
+local function clearLive(h: Hands)
+	if h.LiveBeam then
+		h.LiveBeam:Destroy()
+		h.LiveBeam = nil
+	end
+	if h.LiveEnd then
+		h.LiveEnd:Destroy()
+		h.LiveEnd = nil
+	end
+end
+
+local function attachLive(h: Hands): boolean
+	clearLive(h)
+	local cable = h.Cable
+	local character = h.Owner.Character
+	if not cable or not character or not rootOf(h) then
+		return false
+	end
+	local from = PlotService.FindPlug(h.Plot, cable.Where, cable.Port)
+	local hand = (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
+	if not from or not hand then
+		return false
+	end
+	local grip = Instance.new("Attachment")
+	grip.Name = "CableHand"
+	grip.CFrame = CFrame.new(0, -0.2, 0) * CFrame.Angles(0, 0, math.pi / 2) -- X axis up: the cable hangs below the hand
+	grip.Parent = hand
+	local live = PlotService.Beam(from, grip, CABLE_COLORS[cable.Kind], if cable.Kind == "Patch" then 0.11 else 0.2, 2, 2, hand)
+	live.Name = "LiveCable"
+	CollectionService:AddTag(live, "LiveCable")
+	live.Segments = 24
+	h.LiveBeam = live
+	h.LiveEnd = grip
+	return true
+end
+
+local function dropCable(h: Hands)
+	h.Cable = nil
+	clearLive(h)
+end
+
+-- ── Sync ─────────────────────────────────────────────────────────────────
+
+function BuildService.Sync(h: Hands)
+	local owner = h.Owner
+	owner:SetAttribute("Carry", table.concat(h.Carry, ","))
+	owner:SetAttribute("CarryActive", h.Active)
+	owner:SetAttribute("CarrySlots", slots(h))
+	owner:SetAttribute("PackTier", h.Data.PackTier)
+	owner:SetAttribute("StockCount", #h.Data.Stock)
+	owner:SetAttribute("RackCost", BuildService.RackCost(h))
+	local cable = h.Cable
+	owner:SetAttribute("Cable", if cable then cable.Kind else "")
+	owner:SetAttribute("CableFrom", if cable then `{cable.Where}|{cable.Port}` else "")
+	owner:SetAttribute("Guide", guide(h))
+end
+
+local function changed(h: Hands)
+	h.Hooks.Changed() -- refreshes money and calls Sync
+end
+
+-- Is the cable in hand still plugged into something that exists?
+local function cableValid(h: Hands): boolean
+	local cable = h.Cable
+	if not cable then
+		return true
+	end
+	if cable.Where == "Core" or cable.Where == "Breaker" then
+		return true
+	end
+	local rack = h.Data.Racks[cable.Where]
+	local port = Config.GetPort(cable.Port)
+	if not rack or not rack.Built or not port then
+		return false
+	end
+	local state = rack.Bays[port.Bay]
+	if not state then
+		return false
+	end
+	if cable.Kind == "Power" then
+		return rack.Power == 0
+	elseif cable.Kind == "Net" then
+		return rack.Net == 0
+	end
+	return true
+end
+
+local function applySlide(h: Hands)
+	local hold = h.Hold
+	if not hold or not hold.SlideStart then
+		return
+	end
+	local bay = PlotService.FindBay(h.Plot, hold.Slot, hold.Bay)
+	if bay then
+		bay:SetAttribute("SlideStart", hold.SlideStart)
+		bay:SetAttribute("SlideDuration", hold.SlideDuration)
+		bay:SetAttribute("SlideTo", hold.SlideTo)
+	end
+end
+
+-- Redraw one rack. Always go through here so a cable in hand and a part
+-- mid-push survive the rebuild.
+function BuildService.Render(h: Hands, slot: string)
+	local rack = h.Data.Racks[slot]
+	if not rack then
+		return
+	end
+	PlotService.RenderRack(h.Plot, slot, rack)
+	local hold = h.Hold
+	if hold and hold.Slot == slot then
+		applySlide(h)
+	end
+	if h.Cable then
+		if not cableValid(h) or not attachLive(h) then
+			dropCable(h)
+		end
+	end
+end
+
+-- ── Click actions (each returns success, message) ────────────────────────
+
+function BuildService.Order(h: Hands, partId: any): (boolean, string?)
+	local part = Config.GetPart(partId)
+	if not part then
+		return false, "Unknown part"
+	end
+	if #h.Data.Stock >= B.StockMax then
+		return false, "Delivery pallet is full. Pick some crates up first."
+	end
+	local cost = if part.Kind == "Rack" then BuildService.RackCost(h) else part.Cost
+	local ok, err = spend(h, cost)
+	if not ok then
+		return false, err
+	end
+	table.insert(h.Data.Stock, part.Id)
+	PlotService.RenderStock(h.Plot, h.Data.Stock)
+	changed(h)
+	return true, `{part.Name} delivered to the pallet`
+end
+
+function BuildService.PickUp(h: Hands, index: any): (boolean, string?)
+	local i = tonumber(index)
+	local id = if i then h.Data.Stock[i] else nil
+	if not i or not id then
+		return false, "Nothing there"
+	end
+	if not near(h, "Depot") then
+		return false, "Get closer"
+	end
+	if #h.Carry >= slots(h) then
+		return false, `Your hands are full ({#h.Carry}/{slots(h)}). Upgrade your pack to carry more.`
+	end
+	table.remove(h.Data.Stock, i)
+	table.insert(h.Carry, id)
+	h.Active = #h.Carry
+	PlotService.RenderStock(h.Plot, h.Data.Stock)
+	PlotService.RenderCarry(h.Owner.Character, h.Carry)
+	changed(h)
+	local part = Config.GetPart(id) :: Config.Part
+	return true, `Picked up {part.Name}`
+end
+
+function BuildService.Drop(h: Hands): (boolean, string?)
+	if #h.Carry == 0 then
+		return false, "You're not carrying anything"
+	end
+	if not near(h, "Depot") then
+		return false, "Get closer"
+	end
+	if #h.Data.Stock >= B.StockMax then
+		return false, "Delivery pallet is full"
+	end
+	local id = takeCarried(h, math.clamp(h.Active, 1, #h.Carry))
+	table.insert(h.Data.Stock, id)
+	PlotService.RenderStock(h.Plot, h.Data.Stock)
+	PlotService.RenderCarry(h.Owner.Character, h.Carry)
+	changed(h)
+	return true, "Put it back on the pallet"
+end
+
+function BuildService.SetActive(h: Hands, index: any): (boolean, string?)
+	local i = tonumber(index)
+	if not i or not h.Carry[i] then
+		return false, nil
+	end
+	h.Active = i
+	changed(h)
+	return true, nil
+end
+
+function BuildService.SellCrate(h: Hands, index: any): (boolean, string?)
+	local i = tonumber(index)
+	local id = if i then h.Data.Stock[i] else nil
+	local part = Config.GetPart(id)
+	if not i or not part then
+		return false, "Nothing there"
+	end
+	if not near(h, "Depot") then
+		return false, "Get closer"
+	end
+	local cost = if part.Kind == "Rack" then Config.NextRackCost(countRacks(h) - 1) else part.Cost
+	local refund = math.floor(cost * B.SellRefund)
+	table.remove(h.Data.Stock, i)
+	h.Data.Cash += refund
+	PlotService.RenderStock(h.Plot, h.Data.Stock)
+	changed(h)
+	return true, `Returned {part.Name} for {Format.Money(refund)}`
+end
+
+function BuildService.BuyPack(h: Hands): (boolean, string?)
+	local nextPack = Config.Packs[h.Data.PackTier + 1]
+	if not nextPack then
+		return false, "Already maxed out!"
+	end
+	local ok, err = spend(h, nextPack.Cost)
+	if not ok then
+		return false, err
+	end
+	h.Data.PackTier += 1
+	changed(h)
+	return true, `Got the {nextPack.Name}! Carry {nextPack.Slots} parts at once.`
+end
+
+function BuildService.PlaceKit(h: Hands, slot: any): (boolean, string?)
+	if type(slot) ~= "string" or not h.Plot.Pads[slot] then
+		return false, "Invalid spot"
+	end
+	if h.Data.Racks[slot] then
+		return false, "Spot already taken"
+	end
+	local index = findCarried(h, "Rack")
+	if not index then
+		return false, "Carry a Rack Kit here first (order one from the parts list)"
+	end
+	if not near(h, slot) then
+		return false, "Get closer"
+	end
+	takeCarried(h, index)
+	h.Data.Racks[slot] = Config.NewRack()
+	BuildService.Render(h, slot)
+	PlotService.RefreshPads(h.Plot, h.Data.Racks)
+	PlotService.RenderCarry(h.Owner.Character, h.Carry)
+	changed(h)
+	return true, "Kit down. Hold click on it to assemble the rack."
+end
+
+function BuildService.Insert(h: Hands, slot: any, bayId: any): (boolean, string?)
+	local rack = if type(slot) == "string" then h.Data.Racks[slot] else nil
+	local bay = Config.GetBay(bayId)
+	if not rack or not rack.Built or not bay then
+		return false, "No bay there"
+	end
+	if rack.Bays[bay.Id] then
+		return false, "That bay is taken"
+	end
+	local index = findCarried(h, bay.Kind)
+	if not index then
+		return false, `That bay takes a {KIND_NAMES[bay.Kind]}. You're not carrying one.`
+	end
+	if not near(h, slot) then
+		return false, "Get closer"
+	end
+	local id = takeCarried(h, index)
+	rack.Bays[bay.Id] = { Id = id, Seated = false }
+	BuildService.Render(h, slot)
+	PlotService.RenderCarry(h.Owner.Character, h.Carry)
+	changed(h)
+	local part = Config.GetPart(id) :: Config.Part
+	return true, `{part.Name} on the rails. Hold click to push it in.`
+end
+
+-- What plugging into (where, port) means right now
+local function endpoint(h: Hands, where: any, portId: any): (Cable?, string?)
+	if where == "Core" then
+		return { Kind = "Net", Where = "Core", Port = "", Role = "Source" }, nil
+	elseif where == "Breaker" then
+		return { Kind = "Power", Where = "Breaker", Port = "", Role = "Source" }, nil
+	end
+	local rack = if type(where) == "string" then h.Data.Racks[where] else nil
+	local port = Config.GetPort(portId)
+	if not rack or not rack.Built or not port then
+		return nil, "No port there"
+	end
+	local state = rack.Bays[port.Bay]
+	if not state then
+		return nil, "No port there"
+	end
+	if port.Cable == "Power" or port.Cable == "Net" then
+		local current = if port.Cable == "Power" then rack.Power else rack.Net
+		if not state.Seated then
+			return nil, "Push that part in first"
+		elseif current == 2 then
+			return nil, "Already plugged in"
+		elseif current == 1 then
+			return nil, "The cable is lying right here. Hold click to plug it back in."
+		end
+		return { Kind = port.Cable, Where = where, Port = port.Id, Role = "Sink" }, nil
+	end
+	if port.Index then
+		if not state.Seated then
+			return nil, "Push the switch in first"
+		end
+		for _, used in rack.Patch do
+			if used == port.Index then
+				return nil, "That switch port is in use"
+			end
+		end
+		return { Kind = "Patch", Where = where, Port = port.Id, Role = "B" }, nil
+	end
+	if rack.Patch[port.Id] then
+		return nil, "That GPU is already patched in"
+	end
+	return { Kind = "Patch", Where = where, Port = port.Id, Role = "A" }, nil
+end
+
+function BuildService.DropCable(h: Hands): (boolean, string?)
+	if not h.Cable then
+		return false, nil
+	end
+	dropCable(h)
+	changed(h)
+	return true, "Cable put away"
+end
+
+function BuildService.Port(h: Hands, where: any, portId: any): (boolean, string?)
+	local target, err = endpoint(h, where, portId)
+	if not target then
+		return false, err
+	end
+	if not near(h, target.Where) then
+		return false, "Get closer"
+	end
+	local held = h.Cable
+	if not held then
+		h.Cable = target
+		if not attachLive(h) then
+			dropCable(h)
+			return false, "Can't reach that"
+		end
+		changed(h)
+		return true, nil
+	end
+	if held.Where == target.Where and held.Port == target.Port then
+		return BuildService.DropCable(h)
+	end
+	if held.Kind ~= target.Kind then
+		return false, `You're holding a {string.lower(held.Kind)} cable. That's not where it goes.`
+	end
+	if held.Role == target.Role then
+		return false, if held.Kind == "Patch" then "Patch cables go from a GPU port to a switch port" else "Wrong end. Plug it into a rack."
+	end
+
+	if held.Kind == "Patch" then
+		if held.Where ~= target.Where then
+			return false, "Patch cables only reach within one rack"
+		end
+		local rack = h.Data.Racks[target.Where]
+		local gpuEnd = if held.Role == "A" then held else target
+		local switchEnd = if held.Role == "A" then target else held
+		local port = Config.GetPort(switchEnd.Port) :: Config.PortInfo
+		local ok, why = spend(h, B.PatchCost)
+		if not ok then
+			return false, why
+		end
+		rack.Patch[gpuEnd.Port] = port.Index :: number
+		dropCable(h)
+		BuildService.Render(h, target.Where)
+		changed(h)
+		return true, "Patched in!"
+	end
+
+	local sink = if held.Role == "Sink" then held else target
+	local rack = h.Data.Racks[sink.Where]
+	local cost = Config.CableCost(held.Kind, tonumber(sink.Where) :: number)
+	local ok, why = spend(h, cost)
+	if not ok then
+		return false, `{why} for this cable run`
+	end
+	if held.Kind == "Power" then
+		rack.Power = 2
+	else
+		rack.Net = 2
+	end
+	dropCable(h)
+	BuildService.Render(h, sink.Where)
+	changed(h)
+	return true, if held.Kind == "Power" then `Power connected ({Format.Money(cost)} of cable)` else `Uplink connected ({Format.Money(cost)} of cable)`
+end
+
+-- ── Holds: assemble, push in, pull out, re-plug ──────────────────────────
+
+local function clearSlide(h: Hands, hold: Hold)
+	local bay = PlotService.FindBay(h.Plot, hold.Slot, hold.Bay)
+	if bay then
+		bay:SetAttribute("SlideStart", nil)
+	end
+end
+
+-- Returns the hold's duration, or nil and why it can't start
+local function holdCheck(h: Hands, action: string, slot: string, bayId: string): (number?, string?)
+	local rack = h.Data.Racks[slot]
+	if not rack then
+		return nil, "Nothing there"
+	end
+	if not near(h, slot) then
+		return nil, "Get closer"
+	end
+	if action == "Assemble" then
+		return if rack.Built then nil else B.AssembleStepTime, "Already built"
+	end
+	if not rack.Built then
+		return nil, "Assemble the rack first"
+	end
+	if action == "Replug" then
+		local port = Config.GetPort(bayId)
+		if not port or (port.Cable ~= "Power" and port.Cable ~= "Net") then
+			return nil, "Nothing to plug in"
+		end
+		local state = rack.Bays[port.Bay]
+		local current = if port.Cable == "Power" then rack.Power else rack.Net
+		if current ~= 1 then
+			return nil, "Nothing to plug in"
+		elseif not state or not state.Seated then
+			return nil, "Push that part in first"
+		end
+		return B.ReplugTime, nil
+	end
+	local bay = Config.GetBay(bayId)
+	local state = if bay then rack.Bays[bay.Id] else nil
+	if not bay or not state then
+		return nil, "That bay is empty"
+	end
+	if action == "Push" then
+		if state.Seated then
+			return nil, "Already seated"
+		end
+		return (B.PushTime :: any)[bay.Kind] or 1.2, nil
+	elseif action == "Pull" then
+		if #h.Carry >= slots(h) then
+			return nil, "Your hands are full"
+		end
+		return B.PullTime, nil
+	end
+	return nil, "Bad request"
+end
+
+local runHold: (h: Hands, action: string, slot: string, bayId: string) -> ()
+
+-- Applies a finished hold. Returns (again, message)
+local function holdFinish(h: Hands, hold: Hold): (boolean, string?)
+	local rack = h.Data.Racks[hold.Slot]
+	local action = hold.Action
+	if action == "Assemble" then
+		rack.Progress += 1
+		if rack.Progress >= B.AssembleSteps then
+			rack.Built = true
+			rack.Progress = 0
+			return false, "Rack assembled! It needs a PSU, a switch and cables."
+		end
+		return true, nil
+	elseif action == "Replug" then
+		local port = Config.GetPort(hold.Bay) :: Config.PortInfo
+		if port.Cable == "Power" then
+			rack.Power = 2
+		else
+			rack.Net = 2
+		end
+		return false, "Plugged back in"
+	end
+	local state = rack.Bays[hold.Bay]
+	local part = Config.GetPart(state.Id) :: Config.Part
+	if action == "Push" then
+		state.Seated = true
+		return false, `{part.Name} seated`
+	end
+	-- Pull: the part comes out into your hands; its cables are left hanging
+	rack.Bays[hold.Bay] = nil
+	if hold.Bay == "Psu" and rack.Power == 2 then
+		rack.Power = 1
+	elseif hold.Bay == "Switch" and rack.Net == 2 then
+		rack.Net = 1
+	end
+	table.insert(h.Carry, part.Id)
+	h.Active = #h.Carry
+	PlotService.RenderCarry(h.Owner.Character, h.Carry)
+	return false, `Pulled out the {part.Name}`
+end
+
+runHold = function(h: Hands, action: string, slot: string, bayId: string)
+	local key = `{action}|{slot}|{bayId}`
+	local duration, why = holdCheck(h, action, slot, bayId)
+	if not duration then
+		h.Hold = nil
+		h.Hooks.HoldDone(key, false, why, false)
+		return
+	end
+	h.Token += 1
+	local hold: Hold = { Action = action, Slot = slot, Bay = bayId, Key = key, Token = h.Token }
+	h.Hold = hold
+	if action == "Push" or action == "Pull" then
+		local rack = h.Data.Racks[slot]
+		local seated = rack.Bays[bayId].Seated
+		if action == "Push" or seated then
+			hold.SlideStart = Workspace:GetServerTimeNow()
+			hold.SlideDuration = duration
+			hold.SlideTo = if action == "Push" then -B.SlideOut else B.SlideOut
+			applySlide(h)
+		end
+	end
+	task.delay(duration, function()
+		if not h.Running or h.Hold ~= hold then
+			return
+		end
+		h.Hold = nil
+		if not holdCheck(h, action, slot, bayId) then
+			clearSlide(h, hold)
+			h.Hooks.HoldDone(key, false, nil, false)
+			return
+		end
+		local again, message = holdFinish(h, hold)
+		BuildService.Render(h, slot)
+		changed(h)
+		h.Hooks.HoldDone(key, again, message, true)
+		if again then
+			runHold(h, action, slot, bayId)
+		end
+	end)
+end
+
+function BuildService.StartHold(h: Hands, action: any, slot: any, bayId: any)
+	if type(action) ~= "string" or type(slot) ~= "string" or type(bayId) ~= "string" then
+		return
+	end
+	if action ~= "Assemble" and action ~= "Push" and action ~= "Pull" and action ~= "Replug" then
+		return
+	end
+	BuildService.StopHold(h)
+	runHold(h, action, slot, bayId)
+end
+
+function BuildService.StopHold(h: Hands)
+	local hold = h.Hold
+	if hold then
+		h.Hold = nil
+		clearSlide(h, hold)
+	end
+end
+
+-- ── Hooks for the rest of the game ───────────────────────────────────────
+
+-- Adds a crate to the pallet (e.g. a GPU won back from a gnome). False if full.
+function BuildService.Store(h: Hands, partId: string): boolean
+	if #h.Data.Stock >= B.StockMax + 8 or not Config.GetPart(partId) then
+		return false
+	end
+	table.insert(h.Data.Stock, partId)
+	PlotService.RenderStock(h.Plot, h.Data.Stock)
+	BuildService.Sync(h)
+	return true
+end
+
+function BuildService.OnCharacter(h: Hands, character: Model)
+	BuildService.StopHold(h)
+	dropCable(h)
+	PlotService.RenderCarry(character, h.Carry)
+	BuildService.Sync(h)
+end
+
+function BuildService.New(owner: Player, plot: PlotService.Plot, data: DataService.PlayerData, hooks: Hooks): Hands
+	local h: Hands = {
+		Owner = owner,
+		Plot = plot,
+		Data = data,
+		Hooks = hooks,
+		Carry = {},
+		Active = 1,
+		Cable = nil,
+		LiveBeam = nil,
+		LiveEnd = nil,
+		Hold = nil,
+		Token = 0,
+		Running = true,
+	}
+	allHands[h] = true
+	PlotService.RenderStock(plot, data.Stock)
+	BuildService.Sync(h)
+	return h
+end
+
+-- Carried parts go back to the pallet so they're saved.
+function BuildService.Stop(h: Hands)
+	h.Running = false
+	allHands[h] = nil
+	h.Hold = nil
+	dropCable(h)
+	for _, id in h.Carry do
+		table.insert(h.Data.Stock, id)
+	end
+	table.clear(h.Carry)
+end
+
+-- A dragged cable snaps back if you die or wander too far with it
+task.spawn(function()
+	while true do
+		task.wait(0.5)
+		for h in allHands do
+			local cable = h.Cable
+			if cable then
+				local root = rootOf(h)
+				local from = wherePosition(h, cable.Where)
+				local limit = if cable.Kind == "Patch" then 22 else B.MaxCableDrag
+				if not root or not from or (root.Position - from).Magnitude > limit then
+					dropCable(h)
+					BuildService.Sync(h)
+					h.Hooks.Notify("The cable slipped out of your hands", "bad")
+				end
+			end
+		end
+	end
+end)
+
+return BuildService

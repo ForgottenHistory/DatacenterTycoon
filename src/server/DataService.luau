@@ -14,6 +14,8 @@ export type PlayerData = {
 	WeaponTier: number,
 	ArmorTier: number,
 	Turrets: { Config.TurretRecord },
+	Stock: { string }, -- part ids waiting on the delivery pallet (carried parts are saved here too)
+	PackTier: number,
 }
 
 local DataService = {}
@@ -32,13 +34,68 @@ end
 
 local function defaultData(): PlayerData
 	return {
-		Version = 1,
+		Version = 2,
 		Cash = Config.StartingCash,
-		Racks = { ["1"] = { Gpus = {}, Cabled = true } },
+		Racks = { ["1"] = Config.StarterRack() },
 		WeaponTier = 1,
 		ArmorTier = 1,
 		Turrets = {},
+		Stock = {},
+		PackTier = 1,
 	}
+end
+
+-- Version 1 racks were just a GPU list and a "cabled" flag. Hand them back
+-- fully built so nobody loses a working datacenter.
+local function upgradeRack(old: any): Config.Rack
+	local rack = Config.StarterRack()
+	rack.Net = if old.Cabled == true then 2 else 0
+	local watts, n = 0, 0
+	if type(old.Gpus) == "table" then
+		for _, id in old.Gpus do
+			local gpu = Config.GetGpu(id)
+			if gpu and n < Config.Rack.GpuSlots then
+				n += 1
+				rack.Bays["G" .. n] = { Id = gpu.Id, Seated = true }
+				rack.Patch["G" .. n] = n
+				watts += gpu.Watts
+			end
+		end
+	end
+	rack.Bays.Psu = { Id = if watts > 800 then "Psu3" elseif watts > 300 then "Psu2" else "Psu1", Seated = true }
+	return rack
+end
+
+local function cleanRack(raw: any): Config.Rack
+	local rack = Config.NewRack()
+	rack.Built = raw.Built == true
+	rack.Progress = math.clamp(math.floor(tonumber(raw.Progress) or 0), 0, Config.Build.AssembleSteps - 1)
+	rack.Power = math.clamp(math.floor(tonumber(raw.Power) or 0), 0, 2)
+	rack.Net = math.clamp(math.floor(tonumber(raw.Net) or 0), 0, 2)
+	if not rack.Built then
+		rack.Power, rack.Net = 0, 0
+		return rack
+	end
+	if type(raw.Bays) == "table" then
+		for _, bay in Config.Bays do
+			local state = raw.Bays[bay.Id]
+			local part = if type(state) == "table" then Config.GetPart(state.Id) else nil
+			if part and part.Kind == bay.Kind then
+				rack.Bays[bay.Id] = { Id = part.Id, Seated = state.Seated == true }
+			end
+		end
+	end
+	if type(raw.Patch) == "table" then
+		local used = {}
+		for _, bay in Config.Bays do
+			local port = tonumber(raw.Patch[bay.Id])
+			if bay.Kind == "Gpu" and port and port % 1 == 0 and port >= 1 and port <= Config.Rack.GpuSlots and not used[port] then
+				used[port] = true
+				rack.Patch[bay.Id] = port
+			end
+		end
+	end
+	return rack
 end
 
 local function reconcile(raw: any): PlayerData
@@ -46,13 +103,23 @@ local function reconcile(raw: any): PlayerData
 		return defaultData()
 	end
 	local data: PlayerData = {
-		Version = 1,
+		Version = 2,
 		Cash = tonumber(raw.Cash) or Config.StartingCash,
 		Racks = {},
 		WeaponTier = math.clamp(math.floor(tonumber(raw.WeaponTier) or 1), 1, #Config.Weapons),
 		ArmorTier = math.clamp(math.floor(tonumber(raw.ArmorTier) or 1), 1, #Config.Armor),
 		Turrets = {},
+		Stock = {},
+		PackTier = math.clamp(math.floor(tonumber(raw.PackTier) or 1), 1, #Config.Packs),
 	}
+	if type(raw.Stock) == "table" then
+		for _, id in raw.Stock do
+			if Config.GetPart(id) and #data.Stock < Config.Build.StockMax + 8 then
+				table.insert(data.Stock, id)
+			end
+		end
+	end
+	local legacy = (tonumber(raw.Version) or 1) < 2
 	if type(raw.Turrets) == "table" then
 		for _, t in raw.Turrets do
 			if type(t) == "table" and Config.GetTurret(t.Type) and #data.Turrets < Config.Defense.MaxTurrets then
@@ -72,20 +139,12 @@ local function reconcile(raw: any): PlayerData
 		for key, rack in raw.Racks do
 			local index = tonumber(key)
 			if index and index % 1 == 0 and index >= 1 and index <= Config.MaxRacks and type(rack) == "table" then
-				local gpus = {}
-				if type(rack.Gpus) == "table" then
-					for _, id in rack.Gpus do
-						if Config.GetGpu(id) and #gpus < Config.Rack.GpuSlots then
-							table.insert(gpus, id)
-						end
-					end
-				end
-				data.Racks[tostring(index)] = { Gpus = gpus, Cabled = rack.Cabled == true }
+				data.Racks[tostring(index)] = if legacy then upgradeRack(rack) else cleanRack(rack)
 			end
 		end
 	end
 	if next(data.Racks) == nil then
-		data.Racks["1"] = { Gpus = {}, Cabled = true }
+		data.Racks["1"] = Config.StarterRack()
 	end
 	return data
 end
