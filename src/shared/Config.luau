@@ -543,6 +543,10 @@ export type GnomeKind = {
 	Burrow: boolean?, -- tunnels in and erupts from the floor next to your racks (or you)
 	Grab: number?, -- latches onto you: damage per second until you shake it off
 	Splash: number?, -- shell blast radius, for the big guns
+	Tint: Color3?, -- special waves repaint the whole gnome
+	TintMaterial: Enum.Material?,
+	Sparkle: boolean?,
+	Blink: number?, -- glitch wave: studs it skips forward every few seconds
 	Boss: boolean?, -- never in the rank and file: one leads every few raids
 	Summons: string?, -- boss: kind it keeps calling up through the floor
 	Line: string?, -- boss: what it says on arrival
@@ -646,6 +650,71 @@ Config.Boss = {
 	SummonCount = 2,
 	MaxSummoned = 10, -- alive at once
 }
+-- Special waves: now and then a raid comes with a twist and its own weather.
+-- Multipliers apply to every gnome in the raid (bosses included). The look of
+-- each one (light, fog, particles) is in client/WaveFx.
+export type Wave = {
+	Id: string,
+	Name: string,
+	Line: string, -- shown under the title when it starts
+	Health: number?,
+	Speed: number?,
+	Bounty: number?,
+	Budget: number?, -- how many gnomes come
+	Scale: number?,
+	Lifetime: number?, -- how long before they give up and leave
+	AllBurrow: boolean?,
+	Blink: number?,
+	TurretRate: number?, -- your turrets' fire rate
+	TurretRange: number?,
+	Tint: Color3?,
+	TintMaterial: Enum.Material?,
+	Sparkle: boolean?,
+}
+Config.Waves = {
+	{
+		Id = "BloodMoon", Name = "BLOOD MOON", Line = "They are stronger tonight, and worth twice as much.",
+		Health = 1.6, Speed = 1.25, Bounty = 2, Tint = Color3.fromRGB(150, 10, 20),
+	},
+	{
+		Id = "Blackout", Name = "BLACKOUT", Line = "The lights are out. Your turrets can barely see.",
+		TurretRate = 0.6, TurretRange = 0.7, Bounty = 1.5, Tint = Color3.fromRGB(10, 10, 14),
+	},
+	{
+		Id = "GoldRush", Name = "GOLD RUSH", Line = "Solid gold gnomes. Fast, and they won't stay long.",
+		Health = 0.8, Speed = 1.5, Bounty = 5, Lifetime = 0.35, Tint = Color3.fromRGB(255, 200, 40), TintMaterial = Enum.Material.Metal, Sparkle = true,
+	},
+	{
+		Id = "Swarm", Name = "THE SWARM", Line = "Half the size. Three times as many.",
+		Health = 0.4, Speed = 1.3, Bounty = 0.45, Budget = 3, Scale = 0.55, Tint = Color3.fromRGB(120, 200, 60),
+	},
+	{
+		Id = "Titans", Name = "TITAN MARCH", Line = "Only a few of them. You will feel each one arrive.",
+		Health = 5, Speed = 0.8, Bounty = 4, Budget = 0.35, Scale = 1.9,
+	},
+	{
+		Id = "Undermined", Name = "UNDERMINED", Line = "None of them are walking in. Watch the floor.",
+		AllBurrow = true, Bounty = 1.5, Tint = Color3.fromRGB(110, 80, 50),
+	},
+	{
+		Id = "Glitch", Name = "MATRIX GLITCH", Line = "Th3y ar3 n0t wh3r3 th3y w3r3.",
+		Blink = 11, Health = 0.8, Bounty = 2, Tint = Color3.fromRGB(60, 255, 130), TintMaterial = Enum.Material.ForceField,
+	},
+} :: { Wave }
+Config.WaveRules = {
+	Chance = 0.35, -- that a raid is a special wave
+	FirstRaid = 3, -- never before this raid
+}
+
+function Config.GetWave(id: any): Wave?
+	for _, wave in Config.Waves do
+		if wave.Id == id then
+			return wave
+		end
+	end
+	return nil
+end
+
 -- Mr. Nil, who sells next-level crates cheap while the gnomes are away
 Config.Broker = {
 	CheckEvery = 50, -- seconds between rolls while it's calm

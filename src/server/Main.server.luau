@@ -614,6 +614,7 @@ end)
 --   game.ServerStorage.TycoonDebug:Invoke("Raid")           -- next raid in a few seconds
 --   game.ServerStorage.TycoonDebug:Invoke("Turrets")        -- one of every turret, uncabled
 --   game.ServerStorage.TycoonDebug:Invoke("Broker")         -- Mr. Nil turns up now
+--   game.ServerStorage.TycoonDebug:Invoke("Wave", "BloodMoon") -- next raid is that special wave (needs GPUs running)
 --   game.ServerStorage.TycoonDebug:Invoke("Spawn", "Imp")   -- a gnome of that kind (all kinds if nil)
 --   game.ServerStorage.TycoonDebug:Invoke("Spawn", "Grimbold") -- a boss: Grimbold, Krumpus, Skullwrench, Malgrim, Zargothrax
 if game:GetService("RunService"):IsStudio() then
@@ -659,6 +660,10 @@ if game:GetService("RunService"):IsStudio() then
 				BuildService.Render(session.Hands, tostring(i))
 			end
 			PlotService.RefreshPads(session.Plot, session.Data.Racks)
+		elseif command == "Wave" then
+			-- a special wave by id (BloodMoon, Blackout, GoldRush, Swarm, Titans, Undermined, Glitch), in a few seconds
+			GnomeService.ForceWave(session.Raid, tostring(value))
+			session.Raid.NextAt = os.clock() + 3
 		elseif command == "Broker" then
 			return BrokerService.Arrive(session.Broker)
 		elseif command == "Turrets" then

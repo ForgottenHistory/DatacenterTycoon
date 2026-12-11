@@ -53,6 +53,20 @@ field says which level it needs.
 - Code lives in `src/` (`shared` → ReplicatedStorage, `server` → ServerScriptService,
   `client` → StarterPlayerScripts).
 
+**Special waves.** From the third raid on, each raid has a 35% chance of being a special wave: the
+void changes colour, something falls from the sky, a title card names it, and a tag under the threat
+panel lists its modifiers. Rules are in `Config.Waves`, looks in `src/client/WaveFx.client.luau`.
+
+| Wave | What changes |
+|---|---|
+| Blood Moon | +60% health, +25% speed, x2 bounty. Red void, rising embers. |
+| Blackout | Turrets fire 40% slower with 30% less range, x1.5 bounty. Dark, you carry a light. |
+| Gold Rush | Fast golden gnomes worth x5 that give up and leave early. |
+| The Swarm | Three times as many gnomes at half size and 40% health. |
+| Titan March | A third as many, nearly twice the size, x5 health, x4 bounty. The camera thumps. |
+| Undermined | Every gnome burrows up inside the base. Dust haze. |
+| Matrix Glitch | Gnomes skip forward every few seconds; the picture flickers. x2 bounty. |
+
 **Mr. Nil** is a tall man in a suit who sometimes turns up beside the delivery pallet while no raid
 is on (a 30% roll every 50 seconds). He sells up to three kinds of crate from the *next* Matrix level
 at 35-60% off, one to three of each, and leaves after 90 seconds, when a raid is announced, or when
@@ -100,6 +114,7 @@ game.ServerStorage.TycoonDebug:Invoke("FillRacks", 6) -- racks 2..6 built, wired
 game.ServerStorage.TycoonDebug:Invoke("Kit", 2)       -- an empty, unwired rack in slot 2
 game.ServerStorage.TycoonDebug:Invoke("Raid")
 game.ServerStorage.TycoonDebug:Invoke("Broker")       -- Mr. Nil turns up now
+game.ServerStorage.TycoonDebug:Invoke("Wave", "Glitch") -- next raid is that special wave
 game.ServerStorage.TycoonDebug:Invoke("Turrets")      -- one of every turret, not yet cabled
 game.ServerStorage.TycoonDebug:Invoke("Spawn", "Imp") -- one gnome of that kind (every kind if omitted)
 game.ServerStorage.TycoonDebug:Invoke("Spawn", "Krumpus") -- a boss: Grimbold, Krumpus, Skullwrench, Malgrim, Zargothrax

@@ -78,6 +78,7 @@ export type Gnome = {
 	StunUntil: number,
 	Summoned: boolean, -- called up by a boss
 	NextSummon: number,
+	NextBlink: number,
 }
 
 export type Raid = {
@@ -92,6 +93,8 @@ export type Raid = {
 	Folder: Folder,
 	Rng: Random,
 	RaidNumber: number,
+	Wave: Config.Wave?, -- the special wave this raid is, if any
+	ForceWave: string?, -- studio testing: the next raid is this wave
 	Boss: Gnome?,
 	Latched: number, -- gnomes on the owner's back right now
 	BaseSpeed: number?, -- the owner's walk speed before they were grabbed
@@ -825,6 +828,22 @@ local function buildGnome(kind: Config.GnomeKind, at: Vector3, facing: Vector3):
 	end
 	assert(model and root)
 	restyle(model, root, kind)
+	if kind.Tint then
+		-- Special wave: the whole gnome is dipped in it, eyes and glowing bits excepted
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") and d ~= root and d.Material ~= Enum.Material.Neon then
+				d.Color = d.Color:Lerp(kind.Tint, 0.78)
+				if kind.TintMaterial then
+					d.Material = kind.TintMaterial
+				end
+			end
+		end
+		if kind.Sparkle then
+			local sparkles = Instance.new("Sparkles")
+			sparkles.SparkleColor = kind.Tint
+			sparkles.Parent = root
+		end
+	end
 
 	local humanoid = Instance.new("Humanoid")
 	humanoid.HipHeight = hipHeight
@@ -1452,6 +1471,7 @@ local function grabThink(raid: Raid, g: Gnome, dt: number)
 end
 
 local deploy: (raid: Raid, kind: Config.GnomeKind, at: Vector3, compute: number, near: Vector3?, summoned: boolean?) -> ()
+local waveKind: (kind: Config.GnomeKind, wave: Config.Wave) -> Config.GnomeKind
 
 -- A boss keeps calling reinforcements up through the floor around it
 local function summon(raid: Raid, g: Gnome)
@@ -1463,6 +1483,9 @@ local function summon(raid: Raid, g: Gnome)
 	end
 	if not kind then
 		return
+	end
+	if raid.Wave then
+		kind = waveKind(kind, raid.Wave)
 	end
 	local alive = 0
 	for _, other in raid.Gnomes do
@@ -1495,8 +1518,19 @@ local function runGnome(raid: Raid, g: Gnome)
 			escape(raid, g)
 			break
 		end
-		if not g.Fleeing and now - g.Born > R.Lifetime then
+		local wave = raid.Wave
+		if not g.Fleeing and now - g.Born > R.Lifetime * (if wave and not g.Kind.Boss then wave.Lifetime or 1 else 1) then
 			startFlee(raid, g)
+		end
+		if g.Kind.Blink and not g.Latch and now >= g.NextBlink and now >= g.StunUntil then
+			-- Glitch wave: it skips a few studs along the way it was heading
+			g.NextBlink = now + raid.Rng:NextNumber(2, 4.5)
+			local dir = flat(g.Humanoid.MoveDirection)
+			if dir.Magnitude > 0.1 then
+				local from = g.Root.Position
+				g.Root.CFrame += dir.Unit * g.Kind.Blink
+				raid.Hooks.Fx("Blink", from, g.Root.Position)
+			end
 		end
 		if g.Kind.Summons and not g.Fleeing and now >= g.NextSummon then
 			g.NextSummon = now + Config.Boss.SummonEvery
@@ -1557,6 +1591,7 @@ local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compu
 		StunUntil = 0,
 		Summoned = false,
 		NextSummon = os.clock() + 5,
+		NextBlink = os.clock() + 2,
 		Agent = {
 			AgentRadius = radius,
 			AgentHeight = if isTank then 7 else 4.5 * kind.Scale,
@@ -1660,8 +1695,28 @@ end
 
 -- ── Raid director ────────────────────────────────────────────────────────
 
-local function compose(raid: Raid, compute: number): { Config.GnomeKind }
-	local budget = Config.RaidBudget(compute)
+-- A kind as this special wave sends it: same gnome, different numbers
+function waveKind(kind: Config.GnomeKind, wave: Config.Wave): Config.GnomeKind
+	local k = table.clone(kind)
+	k.Health *= wave.Health or 1
+	k.Speed *= wave.Speed or 1
+	k.Bounty = math.max(math.floor(k.Bounty * (wave.Bounty or 1)), 1)
+	if not kind.Boss then
+		k.Scale *= wave.Scale or 1 -- bosses are already as big as the room allows
+	end
+	if wave.AllBurrow then
+		k.Burrow = true
+	end
+	k.Blink = wave.Blink
+	k.Tint = wave.Tint
+	k.TintMaterial = wave.TintMaterial
+	k.Sparkle = wave.Sparkle
+	return k
+end
+
+local function compose(raid: Raid, compute: number, budgetMult: number): { Config.GnomeKind }
+	local budget = math.max(math.floor(Config.RaidBudget(compute) * budgetMult), 1)
+	local maxAlive = math.floor(R.MaxAlive * math.clamp(budgetMult, 1, 1.75))
 	local unlocked = {}
 	local totalWeight = 0
 	for _, kind in Config.GnomeKinds do
@@ -1683,7 +1738,7 @@ local function compose(raid: Raid, compute: number): { Config.GnomeKind }
 	end
 	local list = {}
 	local guard = 0
-	while budget > 0 and #list < R.MaxAlive and guard < 500 do
+	while budget > 0 and #list < maxAlive and guard < 500 do
 		guard += 1
 		local pick = raid.Rng:NextNumber(0, totalWeight)
 		local chosen = unlocked[1]
@@ -1709,9 +1764,16 @@ local function compose(raid: Raid, compute: number): { Config.GnomeKind }
 end
 
 local function launch(raid: Raid, compute: number)
-	local list = compose(raid, compute)
-	local c = center(raid)
 	raid.RaidNumber += 1
+	local wave: Config.Wave? = Config.GetWave(raid.ForceWave)
+	raid.ForceWave = nil
+	if not wave and raid.RaidNumber >= Config.WaveRules.FirstRaid and raid.Rng:NextNumber() < Config.WaveRules.Chance then
+		wave = Config.Waves[raid.Rng:NextInteger(1, #Config.Waves)]
+	end
+	raid.Wave = wave
+	raid.Hooks.Owner:SetAttribute("Wave", if wave then wave.Id else "")
+	local list = compose(raid, compute, if wave then wave.Budget or 1 else 1)
+	local c = center(raid)
 	local boss: Config.GnomeKind? = nil
 	if raid.RaidNumber % Config.Boss.Every == 0 then
 		for _, kind in Config.GnomeKinds do
@@ -1741,6 +1803,13 @@ local function launch(raid: Raid, compute: number)
 	raid.Hooks.Notify((if boss then "BOSS RAID! " else "RAID! ") .. table.concat(parts, ", "), "alert")
 	if boss then
 		table.insert(list, math.min(4, #list + 1), boss) -- it lets a few of the others go first
+	end
+	if wave then
+		local sent: { [Config.GnomeKind]: Config.GnomeKind } = {}
+		for i, kind in list do
+			sent[kind] = sent[kind] or waveKind(kind, wave)
+			list[i] = sent[kind]
+		end
 	end
 
 	raid.Spawning = #list
@@ -1804,6 +1873,8 @@ local function direct(raid: Raid)
 			end
 		elseif raid.State == "Active" then
 			if raid.Count <= 0 and raid.Spawning <= 0 then
+				raid.Wave = nil
+				owner:SetAttribute("Wave", "")
 				setState(raid, "Calm")
 				raid.NextAt = now + R.Interval
 				raid.Hooks.Notify("Raid over. The gnomes retreat... for now.", "good")
@@ -1831,10 +1902,13 @@ function GnomeService.Start(hooks: Hooks): Raid
 		Folder = folder,
 		Rng = Random.new(),
 		RaidNumber = 0,
+		Wave = nil,
+		ForceWave = nil,
 		Boss = nil,
 		Latched = 0,
 		BaseSpeed = nil,
 	}
+	hooks.Owner:SetAttribute("Wave", "")
 	hooks.Owner:SetAttribute("BossName", "")
 	hooks.Owner:SetAttribute("BossHealth", 0)
 	hooks.Owner:SetAttribute("Grabbed", 0)
@@ -1853,6 +1927,11 @@ function GnomeService.SpawnKind(raid: Raid, id: string, offset: Vector3, compute
 			deploy(raid, kind, center(raid) + offset, compute)
 		end
 	end
+end
+
+-- Studio testing: the next raid will be this special wave, and starts in a few seconds
+function GnomeService.ForceWave(raid: Raid, id: string)
+	raid.ForceWave = id
 end
 
 function GnomeService.Stop(raid: Raid)

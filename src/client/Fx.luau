@@ -144,6 +144,17 @@ function Fx.Erupt(at: Vector3, scale: number)
 	Fx.Ring(at, reach * 1.3, Color3.fromRGB(120, 112, 104), 0.7)
 end
 
+-- A glitching gnome skipping from one place to another
+function Fx.Blink(from: Vector3, to: Vector3)
+	local color = Color3.fromRGB(60, 255, 130)
+	Fx.Tracer(from, to, color, 0.3)
+	for _, at in { from, to } do
+		local ghost = effectPart(Vector3.new(1.6, 3, 1.6), CFrame.new(at), color)
+		ghost.Material = Enum.Material.ForceField
+		fade(ghost, 0.35, { Size = Vector3.new(0.2, 5, 0.2) })
+	end
+end
+
 -- A flat shockwave spreading across the floor
 function Fx.Ring(at: Vector3, radius: number, color: Color3, time: number?)
 	for i = 0, 1 do

@@ -40,6 +40,8 @@ remote.OnClientEvent:Connect(function(kind: string, ...: any)
 	elseif kind == "Poof" then
 		Fx.Poof(args[1], args[2], args[3])
 		Sfx.PlayAt(if args[3] then "Explosion" else "GnomeDie", args[1], if args[3] then 0.8 else 0.9 + math.random() * 0.3)
+	elseif kind == "Blink" then
+		Fx.Blink(args[1], args[2])
 	elseif kind == "Burrow" then
 		Fx.Burrow(args[1], args[2], args[3])
 		Sfx.PlayAt("Explosion", args[1], 0.45)

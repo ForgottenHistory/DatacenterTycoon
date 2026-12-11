@@ -428,6 +428,12 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 	local level = t.Record.Level
 	local damage = tt.Damage * D.LevelDamage[level]
 	local range = tt.Range * D.LevelRange[level]
+	local wave = raid.Wave
+	local rate = math.max(def.PowerFactor, 0.05)
+	if wave then
+		range *= wave.TurretRange or 1
+		rate *= wave.TurretRate or 1
+	end
 
 	local target = pickTarget(raid, t, range)
 	if not target then
@@ -439,7 +445,7 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 	if now < t.NextShot then
 		return
 	end
-	t.NextShot = now + 1 / (tt.FireRate * math.max(def.PowerFactor, 0.05))
+	t.NextShot = now + 1 / (tt.FireRate * rate)
 
 	local kind = Config.TurretBase(tt)
 	if kind == "Thumper" then
