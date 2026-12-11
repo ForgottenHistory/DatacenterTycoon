@@ -676,7 +676,19 @@ holdRemote.OnClientEvent:Connect(function(key: string, again: boolean, message: 
 		toast(message, ok)
 	end
 	if ok then
-		Sfx.Play(if again then "Slot" else "Seat")
+		local action = string.split(key, "|")[1]
+		if action == "Assemble" then
+			Sfx.Play("Assemble")
+			if not again then
+				Sfx.Play("Seat") -- last step: the frame locks together
+			end
+		elseif action == "Push" then
+			Sfx.Play("Seat")
+		elseif action == "Replug" then
+			Sfx.Play("Plug")
+		else
+			Sfx.Play("Slot")
+		end
 	end
 	local h = holding
 	if h and h.Act.Key == key then
@@ -720,11 +732,13 @@ local function handsClick(ray: Ray)
 		if success then
 			local action = act.Action
 			if action == "Port" then
-				Sfx.Play(if message then "Seat" else "Grab") -- a message means the far end just went in
+				Sfx.Play(if message then "Plug" else "Grab") -- a message means the far end just went in
 			elseif action == "Insert" or action == "PlaceKit" then
 				Sfx.Play("Slot")
-			else
+			elseif action == "PickUp" then
 				Sfx.Play("Pick")
+			else
+				Sfx.Play("Drop")
 			end
 		end
 		toast(message, success)
@@ -851,6 +865,15 @@ local function shoot(ray: Ray)
 	end
 
 	Fx.Tracer(from, aim, weapon.Color, if weapon.Splash > 0 then 0.35 else 0.12)
+	if weapon.Splash > 0 then
+		Sfx.Play("Cannon", 1.4)
+		if result then
+			Sfx.PlayAt("Explosion", aim, 1.2)
+		end
+	else
+		-- heavier guns sound deeper, fast ones sharper
+		Sfx.Play("Pistol", math.clamp(1.25 - weapon.Damage / 150 + weapon.FireRate / 40, 0.75, 1.5))
+	end
 	if weapon.Splash > 0 and result then
 		Fx.Boom(aim, weapon.Splash, weapon.Color)
 	end
@@ -1181,6 +1204,9 @@ notifyRemote.OnClientEvent:Connect(function(message: string, kind: string)
 	if kind == "alert" then
 		alert(message)
 	else
+		if string.find(message, "grabbed your", 1, true) or string.find(message, "escaped with", 1, true) then
+			Sfx.Play("GnomeLaugh")
+		end
 		toast(message, kind == "good")
 	end
 end)
@@ -1214,6 +1240,9 @@ task.spawn(function()
 		-- Grab the gun when a raid kicks off, unless you're mid-build
 		if state == "Active" and lastRaidState ~= "Active" and currentTool == nil and not pointerDown then
 			selectTool(tools[1])
+		end
+		if state == "Active" and lastRaidState ~= "Active" and lastRaidState ~= "" then
+			Sfx.Play("Alarm")
 		end
 		lastRaidState = state
 		task.wait(0.1)
@@ -1411,7 +1440,7 @@ for i, part in Config.Parts do
 		busy = false
 		if ok then
 			if success then
-				Sfx.Play("Pick")
+				Sfx.Play("Drop") -- the crate lands on the pallet
 			end
 			toast(message, success)
 		else

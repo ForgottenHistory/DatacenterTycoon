@@ -11,6 +11,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Fx = require(script.Parent:WaitForChild("Fx")) :: any
+local Sfx = require(script.Parent:WaitForChild("Sfx")) :: any
 local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Effects") :: RemoteEvent
 
 local TURN_SPEED = { Sentry = 9, Flamer = 6, AntiTank = 2.2, Tesla = 0 }
@@ -124,12 +125,16 @@ remote.OnClientEvent:Connect(function(kind: string, shots: any)
 		if turretKind == "Tesla" then
 			points[1] = from
 			lightning(points)
+			Sfx.PlayAt("Tesla", from)
 		elseif turretKind == "AntiTank" then
 			Fx.Tracer(from, points[1], Color3.fromRGB(255, 170, 60), 0.4)
 			Fx.Boom(from, 2, Color3.fromRGB(255, 220, 140))
 			Fx.Boom(points[1], 6)
+			Sfx.PlayAt("Cannon", from)
+			Sfx.PlayAt("Explosion", points[1])
 		else
 			Fx.Tracer(from, points[1], Color3.fromRGB(255, 220, 90), 0.1)
+			Sfx.PlayAt("Sentry", from, 0.95 + math.random() * 0.1)
 		end
 	end
 end)
@@ -141,13 +146,17 @@ RunService.RenderStepped:Connect(function(dt)
 	for model, t in turrets do
 		if not model.Parent then
 			turrets[model] = nil
+			Sfx.SetLoop(model, "Flame", false)
 			continue
 		end
 		local head, base = t.Head, t.Base
+		local disabled = model:GetAttribute("Disabled") == true
+		if t.Kind == "Flamer" and base then
+			Sfx.SetLoop(model, "Flame", model:GetAttribute("Firing") == true and not disabled, base.Position)
+		end
 		if not head or not base or (base.Position - camPos).Magnitude > 300 then
 			continue
 		end
-		local disabled = model:GetAttribute("Disabled") == true
 		local turn = TURN_SPEED[t.Kind] or 5
 		local aimAt = model:GetAttribute("AimAt") :: Vector3?
 		if aimAt and turn > 0 and not disabled then
