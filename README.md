@@ -53,6 +53,11 @@ field says which level it needs.
 - Code lives in `src/` (`shared` → ReplicatedStorage, `server` → ServerScriptService,
   `client` → StarterPlayerScripts).
 
+**Mr. Nil** is a tall man in a suit who sometimes turns up beside the delivery pallet while no raid
+is on (a 30% roll every 50 seconds). He sells up to three kinds of crate from the *next* Matrix level
+at 35-60% off, one to three of each, and leaves after 90 seconds, when a raid is announced, or when
+he sells out. Numbers are in `Config.Broker`; the logic is `src/server/BrokerService.luau`.
+
 ## Gnome kinds
 
 The rank and file in `Config.GnomeKinds`, unlocked by compute: thieves, soldiers, brutes and tanks, then a
@@ -94,6 +99,7 @@ game.ServerStorage.TycoonDebug:Invoke("Cash", 100000)
 game.ServerStorage.TycoonDebug:Invoke("FillRacks", 6) -- racks 2..6 built, wired, full of GPUs
 game.ServerStorage.TycoonDebug:Invoke("Kit", 2)       -- an empty, unwired rack in slot 2
 game.ServerStorage.TycoonDebug:Invoke("Raid")
+game.ServerStorage.TycoonDebug:Invoke("Broker")       -- Mr. Nil turns up now
 game.ServerStorage.TycoonDebug:Invoke("Turrets")      -- one of every turret, not yet cabled
 game.ServerStorage.TycoonDebug:Invoke("Spawn", "Imp") -- one gnome of that kind (every kind if omitted)
 game.ServerStorage.TycoonDebug:Invoke("Spawn", "Krumpus") -- a boss: Grimbold, Krumpus, Skullwrench, Malgrim, Zargothrax

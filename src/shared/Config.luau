@@ -646,6 +646,20 @@ Config.Boss = {
 	SummonCount = 2,
 	MaxSummoned = 10, -- alive at once
 }
+-- Mr. Nil, who sells next-level crates cheap while the gnomes are away
+Config.Broker = {
+	CheckEvery = 50, -- seconds between rolls while it's calm
+	Chance = 0.3, -- that he turns up on a roll
+	Stay = 90, -- seconds before he's gone again
+	Spot = Vector3.new(-24, 0, 14), -- beside the delivery pallet
+	Reach = 12,
+	Offers = 3, -- different things in the case
+	MaxGpus = 3, -- of any one GPU
+	MaxOther = 2, -- of any one PSU, hamster or turret
+	MinDiscount = 0.35,
+	MaxDiscount = 0.6,
+	Kinds = { Gpu = true, Psu = true, Hamster = true, Turret = true } :: { [string]: boolean },
+}
 Config.Burrow = {
 	Warning = 1.8, -- seconds of cracking floor before the gnome is out
 	MinRadius = 10, -- how close to the middle of the racks they come up

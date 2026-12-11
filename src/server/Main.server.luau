@@ -11,6 +11,7 @@ local PlotService = require(script.Parent.PlotService)
 local GnomeService = require(script.Parent.GnomeService)
 local CombatService = require(script.Parent.CombatService)
 local TurretService = require(script.Parent.TurretService)
+local BrokerService = require(script.Parent.BrokerService)
 local BuildService = require(script.Parent.BuildService)
 
 local remotes = Instance.new("Folder")
@@ -43,6 +44,7 @@ type Session = {
 	Raid: GnomeService.Raid,
 	Defense: TurretService.Defense,
 	Hands: BuildService.Hands,
+	Broker: BrokerService.Broker,
 }
 
 local sessions: { [Player]: Session } = {}
@@ -304,6 +306,10 @@ function actions.BuyWeapon(session)
 	return true, `Got the {weapon.Name}!`
 end
 
+function actions.BrokerBuy(session, index)
+	return BrokerService.Buy(session.Broker, index)
+end
+
 function actions.BuyArmor(session)
 	if not BuildService.AtDesk(session.Hands) then
 		return false, "Upgrades are bought at the computer"
@@ -438,6 +444,32 @@ local function onPlayerAdded(player: Player)
 		end,
 	})
 	TurretService.SetRaid(defense, raid)
+	local broker = BrokerService.Start({
+		Owner = player,
+		Origin = plot.Origin,
+		Parent = plot.Model,
+		IsCalm = function()
+			return raid.State == "Calm" and raid.Count <= 0
+		end,
+		GetLevel = function()
+			return data.MatrixLevel
+		end,
+		GetCash = function()
+			return data.Cash
+		end,
+		TakeCash = function(amount)
+			data.Cash -= amount
+			if session then
+				refresh(player, session)
+			end
+		end,
+		Deliver = function(partId)
+			return BuildService.Store(hands, partId)
+		end,
+		Notify = function(message, kind)
+			notifyRemote:FireClient(player, message, kind)
+		end,
+	})
 	session = {
 		Data = data,
 		Plot = plot,
@@ -449,6 +481,7 @@ local function onPlayerAdded(player: Player)
 		Raid = raid,
 		Defense = defense,
 		Hands = hands,
+		Broker = broker,
 	}
 	sessions[player] = session
 	refresh(player, session)
@@ -492,6 +525,7 @@ Players.PlayerRemoving:Connect(function(player)
 		return
 	end
 	sessions[player] = nil
+	BrokerService.Stop(session.Broker)
 	GnomeService.Stop(session.Raid) -- hands stolen GPUs back before saving
 	BuildService.Stop(session.Hands) -- carried parts go back on the pallet
 	TurretService.Stop(session.Defense)
@@ -579,6 +613,7 @@ end)
 --   game.ServerStorage.TycoonDebug:Invoke("Wheels", 2)      -- n running hamster wheels
 --   game.ServerStorage.TycoonDebug:Invoke("Raid")           -- next raid in a few seconds
 --   game.ServerStorage.TycoonDebug:Invoke("Turrets")        -- one of every turret, uncabled
+--   game.ServerStorage.TycoonDebug:Invoke("Broker")         -- Mr. Nil turns up now
 --   game.ServerStorage.TycoonDebug:Invoke("Spawn", "Imp")   -- a gnome of that kind (all kinds if nil)
 --   game.ServerStorage.TycoonDebug:Invoke("Spawn", "Grimbold") -- a boss: Grimbold, Krumpus, Skullwrench, Malgrim, Zargothrax
 if game:GetService("RunService"):IsStudio() then
@@ -624,6 +659,8 @@ if game:GetService("RunService"):IsStudio() then
 				BuildService.Render(session.Hands, tostring(i))
 			end
 			PlotService.RefreshPads(session.Plot, session.Data.Racks)
+		elseif command == "Broker" then
+			return BrokerService.Arrive(session.Broker)
 		elseif command == "Turrets" then
 			-- one of every turret in a row behind the racks, not yet cabled
 			for i, tt in Config.TurretTypes do
