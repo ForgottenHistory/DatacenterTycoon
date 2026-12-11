@@ -11,6 +11,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Format = require(ReplicatedStorage.Shared.Format)
 local DataService = require(script.Parent.DataService)
 local PlotService = require(script.Parent.PlotService)
+local TurretService = require(script.Parent.TurretService)
 
 local B = Config.Build
 
@@ -36,7 +37,23 @@ export type Hands = {
 	Hold: Hold?,
 	Token: number,
 	Running: boolean,
+	Defense: TurretService.Defense?, -- set once the session's turrets exist
 }
+
+-- Cable endpoints on turrets are addressed "T<turret id>"
+local function turretAt(h: Hands, where: any): TurretService.Turret?
+	local id = if type(where) == "string" then string.match(where, "^T(%d+)$") else nil
+	local defense = h.Defense
+	return if id and defense then TurretService.Find(defense, id) else nil
+end
+
+local function findPlug(h: Hands, where: string, port: string): Attachment?
+	local turret = turretAt(h, where)
+	if turret then
+		return TurretService.PlugOf(turret)
+	end
+	return PlotService.FindPlug(h.Plot, where, port)
+end
 
 local BuildService = {}
 local allHands: { [Hands]: boolean } = {}
@@ -64,6 +81,10 @@ local function wherePosition(h: Hands, where: string): Vector3?
 		return (o * CFrame.new(Config.MatrixSpot.X, 3, Config.MatrixSpot.Z + 2)).Position
 	elseif where == "Desk" then
 		return (o * CFrame.new(B.Desk.X, 3, B.Desk.Z + 2)).Position
+	end
+	local turret = turretAt(h, where)
+	if turret then
+		return turret.Position
 	end
 	local wheel = Config.WheelIndex(where)
 	if wheel then
@@ -162,143 +183,7 @@ local function takeCarried(h: Hands, index: number): string
 	return id
 end
 
-local function has(list: { string }, kind: string): boolean
-	for _, id in list do
-		local part = Config.GetPart(id)
-		if part and part.Kind == kind then
-			return true
-		end
-	end
-	return false
-end
-
--- ── Guide: the next thing to do, shown under the cash display ────────────
-
 local KIND_NAMES = { Psu = "PSU", Switch = "Network Switch", Gpu = "GPU", Rack = "Rack Kit", Turret = "turret", Wheel = "Hamster Wheel Kit", Hamster = "hamster" }
-local BAY_NAMES = { Psu = "the bottom bay", Switch = "the bay above the PSU", Gpu = "one of the top four bays" }
-
-local function fetchStep(h: Hands, kind: string, into: string?): string
-	local name = KIND_NAMES[kind]
-	if has(h.Carry, kind) then
-		return if into then `Click {into} of the rack to slot in the {name}` else "Click a yellow floor pad to set down the Rack Kit"
-	elseif has(h.Data.Stock, kind) then
-		return `Pick up the {name} from the delivery pallet`
-	end
-	return `Order a {name} at the computer (Shop)`
-end
-
-local function guide(h: Hands): string
-	local cable = h.Cable
-	if cable then
-		if cable.Kind == "Power" then
-			return if cable.Role == "Source" then "Carry the power cable to a rack's orange inlet, or to a hamster wheel's generator" else "Carry the cable to the breaker cabinet and click it"
-		elseif cable.Kind == "Net" then
-			return if cable.Role == "Source" then "Carry the network cable to a rack and click its blue uplink port" else "Carry the cable to the network core and click it"
-		end
-		return if cable.Role == "A" then "Click a free port on this rack's switch" else "Click the data port on a GPU in this rack"
-	end
-	local inHand = Config.GetPart(h.Carry[h.Active])
-	if inHand and inHand.Kind == "Turret" then
-		return `Click open floor near your racks to deploy the {inHand.Name}`
-	end
-	if inHand and inHand.Kind == "Wheel" then
-		return "Click an orange floor pad by the breaker to set the wheel kit down"
-	elseif inHand and inHand.Kind == "Hamster" then
-		return `Click an assembled hamster wheel to put the {inHand.Name} in`
-	end
-	local empty = false -- some finished rack has no GPUs yet
-	local ordered = {}
-	for slot in h.Data.Racks do
-		table.insert(ordered, tonumber(slot) :: number)
-	end
-	table.sort(ordered)
-	for _, n in ordered do
-		local rack = h.Data.Racks[tostring(n)]
-		if not rack.Built then
-			return "Hold click on the rack kit to assemble it"
-		end
-		local psu, switch = rack.Bays.Psu, rack.Bays.Switch
-		if not psu then
-			return fetchStep(h, "Psu", BAY_NAMES.Psu)
-		elseif not psu.Seated then
-			return "Hold click on the PSU to push it in"
-		elseif rack.Power == 0 then
-			return "Click the breaker cabinet to grab a power cable, then click the PSU's orange inlet"
-		elseif rack.Power == 1 then
-			return "Hold click on the PSU's power inlet to plug the cable back in"
-		elseif not switch then
-			return fetchStep(h, "Switch", BAY_NAMES.Switch)
-		elseif not switch.Seated then
-			return "Hold click on the switch to push it in"
-		elseif rack.Net == 0 then
-			return "Click the network core to grab a cable, then click the switch's blue uplink port"
-		elseif rack.Net == 1 then
-			return "Hold click on the switch's uplink port to plug the cable back in"
-		end
-		local gpus = 0
-		for _, bay in Config.Bays do
-			local state = rack.Bays[bay.Id]
-			if bay.Kind == "Gpu" and state then
-				gpus += 1
-				if not state.Seated then
-					return "Hold click on the GPU to push it in"
-				elseif not rack.Patch[bay.Id] then
-					return "Click the GPU's data port, then a free switch port, to patch it in"
-				end
-			end
-		end
-		local status = Config.RackStatus(rack)
-		if status.Watts > status.Capacity then
-			return "Rack overloaded! Swap in a bigger PSU or pull a GPU (Remove tool)"
-		end
-		if gpus == 0 then
-			empty = true
-		end
-	end
-	-- Hamster wheels that are part-way set up
-	for i = 1, Config.Power.MaxWheels do
-		local wheel = h.Data.Wheels["W" .. i]
-		if wheel then
-			if not wheel.Built then
-				return "Hold click on the wheel kit to assemble it"
-			elseif not wheel.Hamster then
-				if has(h.Carry, "Hamster") then
-					return "Click the hamster wheel to put your hamster in"
-				elseif has(h.Data.Stock, "Hamster") then
-					return "Pick up the hamster from the delivery pallet"
-				end
-				return "The wheel needs a hamster. Order one at the computer (Hamster Mart)"
-			elseif wheel.Cable < 2 then
-				return "Click the breaker cabinet to grab a power cable, then click the wheel's generator socket"
-			end
-		end
-	end
-	local draw, supply = Config.Grid(h.Data.Racks, h.Data.Wheels, h.Data.GridWatts)
-	if draw > supply then
-		if has(h.Carry, "Wheel") or has(h.Data.Stock, "Wheel") then
-			return if has(h.Carry, "Wheel") then "Click an orange floor pad by the breaker to set the wheel kit down" else "Pick up the Hamster Wheel Kit from the delivery pallet"
-		end
-		return `Not enough power ({Format.Watts(draw)} of {Format.Watts(supply)}). Order a hamster wheel or a stronger hamster at the computer (Hamster Mart)`
-	end
-	local _, load, capacity = Config.Network(h.Data.Racks, h.Data.CoreTier)
-	if load > capacity then
-		return `Network core overloaded ({Format.Number(load)}/{Format.Number(capacity)} Gb). Upgrade it at the computer (Upgrades)`
-	end
-	if has(h.Carry, "Rack") or has(h.Data.Stock, "Rack") then
-		return fetchStep(h, "Rack", nil)
-	end
-	if empty then
-		return fetchStep(h, "Gpu", BAY_NAMES.Gpu)
-	end
-	if has(h.Data.Stock, "Turret") then
-		return "A turret is waiting on the delivery pallet. Carry it out and set it down"
-	end
-	local nextLevel = Config.MatrixLevels[h.Data.MatrixLevel + 1]
-	if nextLevel then
-		return `All racks running. Expand, or feed the Matrix obelisk ({Format.Money(nextLevel.Cost)}) to unlock: {Config.MatrixUnlocks(nextLevel.Level)}`
-	end
-	return "All racks running. Fill empty bays with GPUs or order a Rack Kit to expand."
-end
 
 -- ── Live cable in the player's hand ──────────────────────────────────────
 
@@ -326,7 +211,7 @@ local function attachLive(h: Hands): boolean
 	if not cable or not character or not rootOf(h) then
 		return false
 	end
-	local from = PlotService.FindPlug(h.Plot, cable.Where, cable.Port)
+	local from = findPlug(h, cable.Where, cable.Port)
 	local hand = (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
 	if not from or not hand then
 		return false
@@ -363,7 +248,6 @@ function BuildService.Sync(h: Hands)
 	local cable = h.Cable
 	owner:SetAttribute("Cable", if cable then cable.Kind else "")
 	owner:SetAttribute("CableFrom", if cable then `{cable.Where}|{cable.Port}` else "")
-	owner:SetAttribute("Guide", guide(h))
 end
 
 local function changed(h: Hands)
@@ -382,6 +266,10 @@ local function cableValid(h: Hands): boolean
 	if Config.WheelIndex(cable.Where) then
 		local wheel = h.Data.Wheels[cable.Where]
 		return wheel ~= nil and wheel.Built and wheel.Cable == 0
+	end
+	if string.sub(cable.Where, 1, 1) == "T" then
+		local turret = turretAt(h, cable.Where)
+		return turret ~= nil and turret.Record.Cable ~= 2
 	end
 	local rack = h.Data.Racks[cable.Where]
 	local port = Config.GetPort(cable.Port)
@@ -736,6 +624,15 @@ local function endpoint(h: Hands, where: any, portId: any): (Cable?, string?)
 	elseif where == "Breaker" then
 		return { Kind = "Power", Where = "Breaker", Port = "", Role = "Source" }, nil
 	end
+	if type(where) == "string" and string.sub(where, 1, 1) == "T" then
+		local turret = turretAt(h, where)
+		if not turret then
+			return nil, "No turret there"
+		elseif turret.Record.Cable == 2 then
+			return nil, "Already powered"
+		end
+		return { Kind = "Power", Where = where, Port = "Power", Role = "Sink" }, nil
+	end
 	if Config.WheelIndex(where) then
 		local wheel = h.Data.Wheels[where]
 		if not wheel or not wheel.Built then
@@ -839,6 +736,18 @@ function BuildService.Port(h: Hands, where: any, portId: any): (boolean, string?
 	end
 
 	local sink = if held.Role == "Sink" then held else target
+	local turret = turretAt(h, sink.Where)
+	if turret and h.Defense then
+		local cost = Config.TurretCableCost(turret.Record.X, turret.Record.Z, turret.Type.Footprint)
+		local ok, why = spend(h, cost)
+		if not ok then
+			return false, `{why} for this cable run`
+		end
+		dropCable(h)
+		TurretService.Connect(h.Defense, turret)
+		changed(h)
+		return true, `{turret.Type.Name} powered up  (draws {Format.Watts(turret.Type.Watts)})`
+	end
 	local wheelIndex = Config.WheelIndex(sink.Where)
 	if wheelIndex then
 		local wheel = h.Data.Wheels[sink.Where]
@@ -1108,6 +1017,7 @@ function BuildService.New(owner: Player, plot: PlotService.Plot, data: DataServi
 		Hold = nil,
 		Token = 0,
 		Running = true,
+		Defense = nil,
 	}
 	allHands[h] = true
 	PlotService.RenderStock(plot, data.Stock)

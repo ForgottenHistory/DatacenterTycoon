@@ -21,6 +21,10 @@ tanks blow uplinks out, so raids leave repair work behind. The rules live in `sr
 
 The desk computer also runs **Upgrades** (gun, armor, carrying capacity, network core) and the
 **Turret Depot**: turrets ship as crates too, and are set down by carrying one out and clicking the floor.
+A turret does nothing until it has power: click its junction box to pull a cable, then click the
+breaker cabinet. Each turret draws watts (`Config.TurretTypes[].Watts`) from the same grid as the racks,
+so a short grid slows both the GPUs and the turrets' fire rate. There are ten turrets; the six later
+ones reuse the first four's mechanics through a `Base` field.
 
 Every working GPU puts traffic on the **network core**. Past the core's capacity GPU income is
 throttled, so the core has to be upgraded as compute grows (`Config.CoreTiers`).
@@ -37,8 +41,9 @@ comes back out into your hands. Numbers are in `Config.Hamsters` and `Config.Pow
 
 **Progression** runs through the Matrix, the entity that owns the warehouse. Its black obelisk stands
 by the network core: hold click on it to feed it money, or pay in from MATRIX.EXE on the computer.
-Each of its nine levels unlocks the next tier of GPU, PSU, hamster, network core and turret, from the
-Pro GPU up to the Reality Kernel. Levels and prices are in `Config.MatrixLevels`; an item's `Level`
+Each of its nine levels unlocks the next tier of GPU, PSU, hamster, network core, turret, gun and armor,
+from the Pro GPU up to the Reality Kernel. The computer shows what the next level holds; everything
+beyond that is listed as `???`. Levels and prices are in `Config.MatrixLevels`; an item's `Level`
 field says which level it needs.
 
 ## Setup
@@ -47,6 +52,14 @@ field says which level it needs.
 - Run `rojo serve` and connect the Rojo plugin in Studio.
 - Code lives in `src/` (`shared` → ReplicatedStorage, `server` → ServerScriptService,
   `client` → StarterPlayerScripts).
+
+## Gnome kinds
+
+Thirteen kinds in `Config.GnomeKinds`, unlocked by compute: thieves, soldiers, brutes and tanks, then a
+military line (Raider, Commando, Exo-Gnome, Siege Tank), then demons (Imp, Hellfire Cultist, Pit Fiend,
+Hell Engine, Gnome Archdemon). Each later kind names one of the first four as its `Base` for its rig,
+animation and behaviour; `GnomeService` repaints the rig and adds horns, wings and fire (`LOOKS`).
+A raid draws only from the newest `Config.RaidKinds` kinds.
 
 ## Gnome models
 
@@ -63,4 +76,6 @@ game.ServerStorage.TycoonDebug:Invoke("Cash", 100000)
 game.ServerStorage.TycoonDebug:Invoke("FillRacks", 6) -- racks 2..6 built, wired, full of GPUs
 game.ServerStorage.TycoonDebug:Invoke("Kit", 2)       -- an empty, unwired rack in slot 2
 game.ServerStorage.TycoonDebug:Invoke("Raid")
+game.ServerStorage.TycoonDebug:Invoke("Turrets")      -- one of every turret, not yet cabled
+game.ServerStorage.TycoonDebug:Invoke("Spawn", "Imp") -- one gnome of that kind (every kind if omitted)
 ```

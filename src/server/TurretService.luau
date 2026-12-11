@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local GnomeService = require(script.Parent.GnomeService)
+local PlotService = require(script.Parent.PlotService)
 
 local D = Config.Defense
 local GROUND_Y = 1
@@ -47,6 +48,7 @@ export type Defense = {
 	Raid: GnomeService.Raid?,
 	Fx: (kind: string, ...any) -> (),
 	Running: boolean,
+	PowerFactor: number, -- 1 with enough power; below that every turret fires slower
 }
 
 local TurretService = {}
@@ -56,6 +58,9 @@ local TurretService = {}
 local DARK = Color3.fromRGB(45, 47, 52)
 local GUNMETAL = Color3.fromRGB(38, 40, 44)
 local OLIVE = Color3.fromRGB(95, 110, 65)
+local COPPER = Color3.fromRGB(184, 115, 51)
+local TANK_RED = Color3.fromRGB(200, 60, 30)
+local POWER_ORANGE = Color3.fromRGB(255, 140, 40)
 local VERTICAL = CFrame.Angles(0, 0, math.rad(90))
 local ALONG_Z = CFrame.Angles(0, math.rad(90), 0)
 
@@ -88,6 +93,12 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 	local model = Instance.new("Model")
 	model.Name = t.Name
 	local fp = t.Footprint
+	-- The later models are the same machines in their own plating
+	local body = t.Body
+	local OLIVE = body or OLIVE
+	local COPPER = body or COPPER
+	local TANK_RED = body or TANK_RED
+	local GUNMETAL = if body then body:Lerp(Color3.new(0, 0, 0), 0.5) else GUNMETAL
 
 	-- Plinth with level chevrons and a status light
 	cylinder(model, 0.6, fp - 0.3, base * CFrame.new(0, 0.3, 0) * VERTICAL, DARK, Enum.Material.Metal)
@@ -99,10 +110,25 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 	light.Name = "Light"
 	light.CanCollide = false
 
+	-- Junction box at the back: the power cable from the breaker plugs in here
+	local boxZ = (fp - 0.3) / 2 - 0.45
+	local box = part(model, Vector3.new(0.9, 0.6, 0.6), base * CFrame.new(0, 0.9, boxZ), GUNMETAL, Enum.Material.Metal)
+	box.Name = "Port_Power"
+	box.CanCollide = false
+	local socket = part(model, Vector3.new(0.45, 0.3, 0.06), base * CFrame.new(0, 0.9, boxZ + 0.31), POWER_ORANGE, Enum.Material.Neon)
+	socket.Name = "Socket"
+	socket.CanCollide = false
+	socket.CanQuery = false
+	local plug = Instance.new("Attachment")
+	plug.Name = "Plug"
+	plug.CFrame = CFrame.new(0, 0, 0.34) * CFrame.Angles(0, -math.pi / 2, 0) -- X axis out the back
+	plug.Parent = box
+
+	local kind = Config.TurretBase(t)
 	local head = Instance.new("Model")
 	head.Name = "Head"
 	local pivotY: number
-	if t.Id == "Sentry" then
+	if kind == "Sentry" then
 		pivotY = 2.3
 		cylinder(model, 1.7, 1, base * CFrame.new(0, 1.45, 0) * VERTICAL, GUNMETAL, Enum.Material.Metal)
 		local hp = base * CFrame.new(0, pivotY, 0)
@@ -112,18 +138,18 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 			cylinder(head, 1.9, 0.26, hp * CFrame.new(x, 0.3, -1.7) * ALONG_Z, Color3.fromRGB(70, 70, 75), Enum.Material.Metal)
 		end
 		part(head, Vector3.new(0.6, 0.8, 0.9), hp * CFrame.new(0.95, 0.15, 0.2), OLIVE)
-	elseif t.Id == "Flamer" then
+	elseif kind == "Flamer" then
 		pivotY = 2.1
 		cylinder(model, 1.5, 1.1, base * CFrame.new(0, 1.35, 0) * VERTICAL, GUNMETAL, Enum.Material.Metal)
 		local hp = base * CFrame.new(0, pivotY, 0)
-		cylinder(head, 1.7, 1.25, hp * CFrame.new(0, 0.6, 0.65) * VERTICAL, Color3.fromRGB(200, 60, 30), Enum.Material.Metal)
+		cylinder(head, 1.7, 1.25, hp * CFrame.new(0, 0.6, 0.65) * VERTICAL, TANK_RED, Enum.Material.Metal)
 		cylinder(head, 0.2, 1.3, hp * CFrame.new(0, 1.45, 0.65) * VERTICAL, Color3.fromRGB(230, 190, 60))
 		cylinder(head, 1.9, 0.5, hp * CFrame.new(0, 0.25, -0.6) * ALONG_Z, GUNMETAL, Enum.Material.Metal)
 		cylinder(head, 0.4, 0.75, hp * CFrame.new(0, 0.25, -1.5) * ALONG_Z, Color3.fromRGB(70, 70, 75), Enum.Material.Metal)
 		part(head, Vector3.one * 0.35, hp * CFrame.new(0, 0.25, -1.75), Color3.fromRGB(255, 150, 40), Enum.Material.Neon, Enum.PartType.Ball)
-	elseif t.Id == "Tesla" then
+	elseif kind == "Tesla" then
 		pivotY = 4.6
-		cylinder(model, 3.4, 1.3, base * CFrame.new(0, 2.3, 0) * VERTICAL, Color3.fromRGB(184, 115, 51), Enum.Material.Metal)
+		cylinder(model, 3.4, 1.3, base * CFrame.new(0, 2.3, 0) * VERTICAL, COPPER, Enum.Material.Metal)
 		for i, y in { 1.4, 2.4, 3.4 } do
 			cylinder(model, 0.22, 2.4 - i * 0.3, base * CFrame.new(0, y, 0) * VERTICAL, DARK, Enum.Material.Metal)
 		end
@@ -155,7 +181,7 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 		Flamer = Vector3.new(0, 0.25, -1.9),
 		Tesla = Vector3.new(0, 0, 0),
 		AntiTank = Vector3.new(0, 0.55, -6.2),
-	})[t.Id] or Vector3.zero
+	})[kind] or Vector3.zero
 	local muzzle = Instance.new("Attachment")
 	muzzle.Name = "Muzzle"
 	muzzle.Position = muzzleOffset
@@ -164,6 +190,24 @@ local function buildModel(t: Config.TurretType, level: number, base: CFrame): (M
 		if p:IsA("BasePart") then
 			p.CanCollide = false
 		end
+	end
+	if t.Base then
+		-- Later models: recoloured plating, a bigger head, and a ring of light under it
+		local halo = cylinder(head, 0.12, fp * 0.62, base * CFrame.new(0, pivotY - 0.35, 0) * VERTICAL, t.Color, Enum.Material.Neon)
+		halo.Transparency = 0.25
+		local crown = cylinder(head, 0.08, fp * 0.4, base * CFrame.new(0, pivotY + (if kind == "Tesla" then 1.3 else 1.6), 0) * VERTICAL, t.Color, Enum.Material.Neon)
+		crown.Transparency = 0.25
+		local glow = Instance.new("PointLight")
+		glow.Color = t.Color
+		glow.Range = 12
+		glow.Brightness = 1.2
+		glow.Parent = pivot
+		for _, p in head:GetDescendants() do
+			if p:IsA("BasePart") then
+				p.CanCollide = false
+			end
+		end
+		head:ScaleTo(1.25)
 	end
 	head.Parent = model
 
@@ -202,13 +246,66 @@ local function healthBar(adornee: BasePart, height: number): (Frame, TextLabel)
 	return fill, label
 end
 
+local function powered(t: Turret): boolean
+	return t.Record.Cable == 2
+end
+
 local function updateStatus(t: Turret)
+	local on = powered(t)
 	t.Bar.Size = UDim2.fromScale(math.clamp(t.Health / t.MaxHealth, 0, 1), 1)
 	t.Bar.BackgroundColor3 = if t.Disabled then Color3.fromRGB(255, 70, 70) else Color3.fromRGB(80, 230, 120)
-	t.Label.Text = if t.Disabled then "OFFLINE" else `Lv {t.Record.Level}`
-	t.Label.TextColor3 = if t.Disabled then Color3.fromRGB(255, 90, 90) else Color3.new(1, 1, 1)
-	t.Light.Color = if t.Disabled then Color3.fromRGB(255, 50, 50) else Color3.fromRGB(60, 255, 110)
-	t.Model:SetAttribute("Disabled", t.Disabled)
+	t.Label.Text = if t.Disabled then "OFFLINE" elseif not on then "NO POWER" else `Lv {t.Record.Level}`
+	t.Label.TextColor3 = if t.Disabled then Color3.fromRGB(255, 90, 90) elseif not on then Color3.fromRGB(255, 170, 40) else Color3.new(1, 1, 1)
+	t.Light.Color = if t.Disabled then Color3.fromRGB(255, 50, 50) elseif not on then Color3.fromRGB(45, 45, 50) else Color3.fromRGB(60, 255, 110)
+	-- The client droops and stops animating a turret that is offline for either reason
+	t.Model:SetAttribute("Disabled", t.Disabled or not on)
+	t.Model:SetAttribute("Powered", on)
+end
+
+-- The floor cable from the junction box to the back of the breaker cabinet
+local function renderCable(def: Defense, model: Model, record: Config.TurretRecord, footprint: number)
+	local route = Config.TurretCableRoute(record.X, record.Z, footprint)
+	local thickness = 0.2
+	local function run(a: Vector3, b: Vector3): BasePart?
+		local length = (b - a).Magnitude
+		if length < 0.05 then
+			return nil
+		end
+		local seg = part(model, Vector3.new(thickness, thickness, length + thickness), CFrame.lookAt((a + b) / 2, b), POWER_ORANGE)
+		seg.Name = "Cable"
+		seg.CanCollide = false
+		seg.CanQuery = false
+		return seg
+	end
+	local first: BasePart? = nil
+	local points = {}
+	for i, point in route do
+		points[i] = (def.Origin * CFrame.new(point)).Position
+	end
+	for i = 2, #points do
+		local seg = run(points[i - 1], points[i])
+		first = first or seg
+	end
+	-- Riser into the breaker's outlets
+	local b = Config.Build.Breaker
+	local last = points[#points]
+	local outlet = (def.Origin * CFrame.new(b.X, 2, b.Z - 1.3)).Position
+	local top = Vector3.new(last.X, outlet.Y, last.Z)
+	local riser = part(model, Vector3.new(thickness, (top - last).Magnitude + thickness, thickness), CFrame.new((top + last) / 2), POWER_ORANGE)
+	riser.Name = "Cable"
+	riser.CanCollide = false
+	riser.CanQuery = false
+	run(top, Vector3.new(top.X, top.Y, outlet.Z))
+
+	local box = model:FindFirstChild("Port_Power")
+	local plug = box and box:FindFirstChild("Plug")
+	if first and plug and plug:IsA("Attachment") then
+		local floorEnd = Instance.new("Attachment")
+		floorEnd.Name = "FloorEnd"
+		floorEnd.Parent = first
+		floorEnd.WorldCFrame = CFrame.new(points[1]) * CFrame.Angles(0, 0, -math.pi / 2)
+		PlotService.Beam(plug, floorEnd, POWER_ORANGE, thickness, 0.5, 0.6, first)
+	end
 end
 
 local function spawnTurret(def: Defense, record: Config.TurretRecord): Turret?
@@ -224,12 +321,20 @@ local function spawnTurret(def: Defense, record: Config.TurretRecord): Turret?
 	model:SetAttribute("Owner", def.Owner.UserId)
 	model:SetAttribute("Slot", id)
 	model:SetAttribute("TurretType", tt.Id)
+	model:SetAttribute("TurretBase", Config.TurretBase(tt))
+	local port = model:FindFirstChild("Port_Power") :: BasePart
+	port:SetAttribute("Kind", "TurretPort")
+	port:SetAttribute("Owner", def.Owner.UserId)
+	port:SetAttribute("Slot", id)
+	if record.Cable == 2 then
+		renderCable(def, model, record, tt.Footprint)
+	end
 	model:SetAttribute("Level", record.Level)
 	model:SetAttribute("X", record.X)
 	model:SetAttribute("Z", record.Z)
 	model:SetAttribute("Range", tt.Range * D.LevelRange[record.Level])
 	local adornee = (model:FindFirstChild("Head") :: Model).PrimaryPart :: BasePart
-	local bar, label = healthBar(adornee, if tt.Id == "Tesla" then 2 else 2.6)
+	local bar, label = healthBar(adornee, if Config.TurretBase(tt) == "Tesla" then 2 else 2.6)
 	local maxHealth = tt.Health * D.LevelDamage[record.Level]
 	local t: Turret = {
 		Id = id,
@@ -307,9 +412,10 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 	if now < t.NextShot then
 		return
 	end
-	t.NextShot = now + 1 / tt.FireRate
+	t.NextShot = now + 1 / (tt.FireRate * math.max(def.PowerFactor, 0.05))
 
-	if tt.Id == "Flamer" then
+	local kind = Config.TurretBase(tt)
+	if kind == "Flamer" then
 		setFlaming(t, true)
 		local dir = flat(at - t.Position).Unit
 		local cosCone = math.cos(math.rad(tt.Cone or 30))
@@ -324,7 +430,7 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 		for _, g in burned do
 			GnomeService.Damage(raid, g, damage)
 		end
-	elseif tt.Id == "Tesla" then
+	elseif kind == "Tesla" then
 		local hit = { target }
 		local points = { t.Position, at }
 		local seen = { [target] = true }
@@ -353,10 +459,10 @@ local function fire(def: Defense, raid: GnomeService.Raid, t: Turret, now: numbe
 		table.insert(shots, { t.Model, "Tesla", points })
 	elseif tt.Splash then
 		GnomeService.DamageArea(raid, at, tt.Splash, damage)
-		table.insert(shots, { t.Model, tt.Id, { at } })
+		table.insert(shots, { t.Model, kind, { at } })
 	else
 		GnomeService.Damage(raid, target, damage)
-		table.insert(shots, { t.Model, tt.Id, { at } })
+		table.insert(shots, { t.Model, kind, { at } })
 	end
 end
 
@@ -370,7 +476,7 @@ local function run(def: Defense)
 		local now = os.clock()
 		local shots = {}
 		for _, t in def.Turrets do
-			if t.Disabled or raid.Count <= 0 then
+			if t.Disabled or not powered(t) or raid.Count <= 0 then
 				setFlaming(t, false)
 			else
 				fire(def, raid, t, now, shots)
@@ -398,6 +504,7 @@ function TurretService.New(owner: Player, origin: CFrame, parent: Instance, reco
 		Raid = nil,
 		Fx = fx,
 		Running = true,
+		PowerFactor = 1,
 	}
 	for _, record in records do
 		spawnTurret(def, record)
@@ -431,13 +538,43 @@ function TurretService.CheckSpace(def: Defense, x: number, z: number, footprint:
 end
 
 function TurretService.Place(def: Defense, tt: Config.TurretType, x: number, z: number): Turret?
-	local record: Config.TurretRecord = { Type = tt.Id, X = x, Z = z, Level = 1 }
+	local record: Config.TurretRecord = { Type = tt.Id, X = x, Z = z, Level = 1, Cable = 0 }
 	table.insert(def.Records, record)
 	return spawnTurret(def, record)
 end
 
 function TurretService.Find(def: Defense, id: string): Turret?
 	return def.Turrets[id]
+end
+
+-- Watts the cabled turrets pull from the breaker
+function TurretService.Draw(def: Defense): number
+	local watts = 0
+	for _, record in def.Records do
+		local tt = Config.GetTurret(record.Type)
+		if tt and record.Cable == 2 then
+			watts += tt.Watts
+		end
+	end
+	return watts
+end
+
+function TurretService.SetPowerFactor(def: Defense, factor: number)
+	def.PowerFactor = math.clamp(factor, 0, 1)
+end
+
+-- The power cable has been plugged in: redraw the turret with its cable run
+function TurretService.Connect(def: Defense, t: Turret): Turret?
+	t.Record.Cable = 2
+	def.Turrets[t.Id] = nil
+	t.Model:Destroy()
+	return spawnTurret(def, t.Record)
+end
+
+function TurretService.PlugOf(t: Turret): Attachment?
+	local box = t.Model:FindFirstChild("Port_Power")
+	local plug = box and box:FindFirstChild("Plug")
+	return if plug and plug:IsA("Attachment") then plug else nil
 end
 
 function TurretService.Upgrade(def: Defense, t: Turret)

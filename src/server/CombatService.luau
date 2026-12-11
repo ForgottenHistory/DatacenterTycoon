@@ -49,7 +49,7 @@ function CombatService.BuildTool(weapon: Config.Weapon): Tool
 	tool:SetAttribute("Tier", weapon.Tier)
 
 	local dark = Color3.fromRGB(35, 37, 42)
-	local length = 1.4 + weapon.Tier * 0.35
+	local length = 1.4 + math.min(weapon.Tier, 6) * 0.35
 
 	local handle = Instance.new("Part")
 	handle.Name = "Handle"
@@ -66,7 +66,7 @@ function CombatService.BuildTool(weapon: Config.Weapon): Tool
 	piece(tool, handle, Vector3.new(0.4, 0.45, length), CFrame.new(0, 0.55, -length / 2 + 0.3), dark)
 	piece(tool, handle, Vector3.new(0.42, 0.1, length * 0.8), CFrame.new(0, 0.7, -length / 2 + 0.3), weapon.Color, Enum.Material.Neon)
 
-	local barrelLength = 0.6 + weapon.Tier * 0.15
+	local barrelLength = 0.6 + math.min(weapon.Tier, 6) * 0.15
 	local barrelZ = -length + 0.3 - barrelLength / 2
 	if weapon.Tier == 4 then
 		-- Minigun: a ring of barrels
@@ -75,8 +75,16 @@ function CombatService.BuildTool(weapon: Config.Weapon): Tool
 			piece(tool, handle, Vector3.new(barrelLength + 0.6, 0.12, 0.12), CFrame.new(math.cos(a) * 0.15, 0.55 + math.sin(a) * 0.15, barrelZ - 0.3) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(80, 80, 85), nil, Enum.PartType.Cylinder)
 		end
 		barrelLength += 0.6
-	elseif weapon.Tier == 5 then
+	elseif weapon.Tier >= 5 then
 		piece(tool, handle, Vector3.new(barrelLength, 0.45, 0.45), CFrame.new(0, 0.55, barrelZ) * CFrame.Angles(0, math.rad(90), 0), weapon.Color, Enum.Material.Neon, Enum.PartType.Cylinder)
+		-- Past plasma the guns stop looking like guns: coils down the body and a core at the muzzle
+		for i = 1, weapon.Tier - 5 do
+			piece(tool, handle, Vector3.new(0.1, 0.75, 0.75), CFrame.new(0, 0.55, -length * i / (weapon.Tier - 4) + 0.3) * CFrame.Angles(0, math.rad(90), 0), weapon.Color, Enum.Material.Neon, Enum.PartType.Cylinder)
+		end
+		if weapon.Tier >= 7 then
+			local orb = 0.5 + (weapon.Tier - 7) * 0.12
+			piece(tool, handle, Vector3.one * orb, CFrame.new(0, 0.55, barrelZ - barrelLength / 2), weapon.Color, if weapon.Tier >= 9 then Enum.Material.ForceField else Enum.Material.Neon, Enum.PartType.Ball)
+		end
 	else
 		piece(tool, handle, Vector3.new(barrelLength, 0.18, 0.18), CFrame.new(0, 0.6, barrelZ) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(80, 80, 85), nil, Enum.PartType.Cylinder)
 	end

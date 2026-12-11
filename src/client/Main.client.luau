@@ -483,6 +483,20 @@ local function info(text: string): Act
 	return { Key = "", Text = text, Mode = "none" }
 end
 
+-- What it costs to wire up the turret with this id (looked up from its model)
+local function turretCableCost(id: string): number
+	for _, model in CollectionService:GetTagged("Turret") do
+		if model:GetAttribute("Slot") == id and model:GetAttribute("Owner") == player.UserId then
+			local tt = Config.GetTurret(model:GetAttribute("TurretType"))
+			local x, z = model:GetAttribute("X") :: number?, model:GetAttribute("Z") :: number?
+			if tt and x and z then
+				return Config.TurretCableCost(x, z, tt.Footprint)
+			end
+		end
+	end
+	return 0
+end
+
 local function resolve(inst: Instance): Act
 	local kind = inst:GetAttribute("Kind") :: string
 	local slot = (inst:GetAttribute("Slot") :: string?) or ""
@@ -502,8 +516,34 @@ local function resolve(inst: Instance): Act
 		end
 		local rackSlot = tonumber(string.match(cableFrom, "^(%d+)|"))
 		local wheelIndex = Config.WheelIndex(string.match(cableFrom, "^(W%d+)|"))
-		local cost = if rackSlot then Config.CableCost(wants, rackSlot) elseif wheelIndex then Config.WheelCableCost(wheelIndex) else 0
+		local turretId = string.match(cableFrom, "^T(%d+)|")
+		local cost = if rackSlot
+			then Config.CableCost(wants, rackSlot)
+			elseif wheelIndex then Config.WheelCableCost(wheelIndex)
+			elseif turretId then turretCableCost(turretId)
+			else 0
 		return { Key = "Port|" .. slot, Text = `Click to connect the {name} cable  ({Format.Money(cost)})`, Mode = "click", Action = "Port", A = slot, B = "" }
+	end
+
+	if kind == "Turret" or kind == "TurretPort" then
+		-- The junction box, or anywhere on a turret that has no power yet
+		local model = if kind == "Turret" then inst else inst.Parent
+		local tt = if model then Config.GetTurret(model:GetAttribute("TurretType")) else nil
+		if not model or not tt or removing then
+			return info("")
+		end
+		local where = "T" .. slot
+		local key = `Port|{where}|Power`
+		if model:GetAttribute("Powered") == true then
+			return info(if kind == "TurretPort" then `{tt.Name} is drawing {Format.Watts(tt.Watts)}` else "")
+		elseif cable == "" then
+			return { Key = key, Text = `No power. Click to pull a power cable from the {tt.Name} (then click the breaker cabinet)`, Mode = "click", Action = "Port", A = where, B = "Power" }
+		elseif cable ~= "Power" then
+			return info("Turrets take a power cable")
+		elseif cableFrom == `{where}|Power` then
+			return { Key = key, Text = "Click to put the cable back", Mode = "click", Action = "Port", A = where, B = "Power" }
+		end
+		return { Key = key, Text = `Click to power the {tt.Name}  ({Format.Money(turretCableCost(slot))}, draws {Format.Watts(tt.Watts)})`, Mode = "click", Action = "Port", A = where, B = "Power" }
 	end
 
 	if kind == "WheelPort" then
@@ -1417,28 +1457,6 @@ for _, attribute in { "Carry", "CarryActive", "CarrySlots", "Cable" } do
 end
 updateCarry()
 
--- ── Guide: the next step, always on screen ───────────────────────────────
-
-local guideLabel = make("TextLabel", {
-	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, 88),
-	Size = UDim2.fromOffset(0, 28),
-	AutomaticSize = Enum.AutomaticSize.X,
-	BackgroundColor3 = Color3.fromRGB(20, 22, 28),
-	BackgroundTransparency = 0.15,
-	Font = Enum.Font.GothamBold,
-	TextSize = 15,
-	TextColor3 = Color3.fromRGB(255, 220, 110),
-	Text = "",
-	Parent = gui,
-}, { corner(8), make("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }) })
-local function updateGuide()
-	local text = (player:GetAttribute("Guide") :: string?) or ""
-	guideLabel.Text = "NEXT:  " .. text
-	guideLabel.Visible = text ~= ""
-end
-player:GetAttributeChangedSignal("Guide"):Connect(updateGuide)
-updateGuide()
 
 Computer.Init({ Gui = gui, Config = Config, Format = Format, Action = actionRemote, Sfx = Sfx })
 

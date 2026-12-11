@@ -135,6 +135,7 @@ local function reconcile(raw: any): PlayerData
 		end
 	end
 	local legacy = (tonumber(raw.Version) or 1) < 2
+	local legacyTurretWatts = 0
 	if type(raw.Turrets) == "table" then
 		for _, t in raw.Turrets do
 			if type(t) == "table" and Config.GetTurret(t.Type) and #data.Turrets < Config.Defense.MaxTurrets then
@@ -145,7 +146,12 @@ local function reconcile(raw: any): PlayerData
 						X = x,
 						Z = z,
 						Level = math.clamp(math.floor(tonumber(t.Level) or 1), 1, Config.Defense.MaxLevel),
+						-- Turrets saved before they needed power stay wired up
+						Cable = if t.Cable == 0 then 0 else 2,
 					})
+					if t.Cable == nil then
+						legacyTurretWatts += (Config.GetTurret(t.Type) :: Config.TurretType).Watts
+					end
 				end
 			end
 		end
@@ -182,10 +188,10 @@ local function reconcile(raw: any): PlayerData
 				data.Wheels[key] = clean
 			end
 		end
-		data.GridWatts = math.max(tonumber(raw.GridWatts) or 0, Config.Power.BaseSupply)
+		data.GridWatts = math.max(tonumber(raw.GridWatts) or 0, Config.Power.BaseSupply) + legacyTurretWatts
 	else
 		-- Saved before power was limited: the breaker keeps supplying what they already draw
-		local draw = Config.Grid(data.Racks, {}, 0)
+		local draw = Config.Grid(data.Racks, {}, 0, legacyTurretWatts)
 		data.GridWatts = math.max(draw, Config.Power.BaseSupply)
 	end
 	local savedLevel = tonumber(raw.MatrixLevel)

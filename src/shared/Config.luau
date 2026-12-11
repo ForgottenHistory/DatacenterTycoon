@@ -494,22 +494,34 @@ export type Weapon = {
 	Range: number,
 	Splash: number, -- 0 = single target
 	Color: Color3,
+	Level: number, -- Matrix level needed to buy it
 }
 
 Config.Weapons = {
-	{ Tier = 1, Name = "Pistol", Cost = 0, Damage = 25, FireRate = 3, Range = 220, Splash = 0, Color = Color3.fromRGB(230, 230, 230) },
-	{ Tier = 2, Name = "SMG", Cost = 600, Damage = 20, FireRate = 9, Range = 200, Splash = 0, Color = Color3.fromRGB(255, 200, 60) },
-	{ Tier = 3, Name = "Battle Rifle", Cost = 6000, Damage = 75, FireRate = 5, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 120, 40) },
-	{ Tier = 4, Name = "Minigun", Cost = 50000, Damage = 60, FireRate = 18, Range = 220, Splash = 0, Color = Color3.fromRGB(255, 60, 60) },
-	{ Tier = 5, Name = "Plasma Cannon", Cost = 400000, Damage = 450, FireRate = 3, Range = 260, Splash = 10, Color = Color3.fromRGB(80, 255, 255) },
+	{ Tier = 1, Name = "Pistol", Cost = 0, Damage = 25, FireRate = 3, Range = 220, Splash = 0, Color = Color3.fromRGB(230, 230, 230), Level = 0 },
+	{ Tier = 2, Name = "SMG", Cost = 600, Damage = 20, FireRate = 9, Range = 200, Splash = 0, Color = Color3.fromRGB(255, 200, 60), Level = 1 },
+	{ Tier = 3, Name = "Battle Rifle", Cost = 6000, Damage = 75, FireRate = 5, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 120, 40), Level = 2 },
+	{ Tier = 4, Name = "Minigun", Cost = 50000, Damage = 60, FireRate = 18, Range = 220, Splash = 0, Color = Color3.fromRGB(255, 60, 60), Level = 3 },
+	{ Tier = 5, Name = "Plasma Cannon", Cost = 400000, Damage = 450, FireRate = 3, Range = 260, Splash = 10, Color = Color3.fromRGB(80, 255, 255), Level = 4 },
+	-- Each tier from here is roughly five times the last, like the gnomes it has to stop
+	{ Tier = 6, Name = "Railgun", Cost = 5000000, Damage = 3000, FireRate = 2, Range = 320, Splash = 0, Color = Color3.fromRGB(120, 160, 255), Level = 5 },
+	{ Tier = 7, Name = "Antimatter Repeater", Cost = 60000000, Damage = 2500, FireRate = 12, Range = 260, Splash = 0, Color = Color3.fromRGB(255, 90, 220), Level = 6 },
+	{ Tier = 8, Name = "Singularity Launcher", Cost = 800000000, Damage = 60000, FireRate = 2.5, Range = 280, Splash = 14, Color = Color3.fromRGB(170, 90, 255), Level = 7 },
+	{ Tier = 9, Name = "Chrono Lance", Cost = 12000000000, Damage = 100000, FireRate = 8, Range = 320, Splash = 0, Color = Color3.fromRGB(130, 220, 255), Level = 8 },
+	{ Tier = 10, Name = "Reality Eraser", Cost = 200000000000, Damage = 1200000, FireRate = 4, Range = 320, Splash = 16, Color = Color3.fromRGB(255, 255, 255), Level = 9 },
 } :: { Weapon }
 
 Config.Armor = {
-	{ Tier = 1, Name = "T-Shirt", Cost = 0, MaxHealth = 100 },
-	{ Tier = 2, Name = "Kevlar Vest", Cost = 400, MaxHealth = 175 },
-	{ Tier = 3, Name = "Riot Gear", Cost = 5000, MaxHealth = 300 },
-	{ Tier = 4, Name = "Power Armor", Cost = 40000, MaxHealth = 550 },
-	{ Tier = 5, Name = "Mech Suit", Cost = 300000, MaxHealth = 1000 },
+	{ Tier = 1, Name = "T-Shirt", Cost = 0, MaxHealth = 100, Level = 0 },
+	{ Tier = 2, Name = "Kevlar Vest", Cost = 400, MaxHealth = 175, Level = 1 },
+	{ Tier = 3, Name = "Riot Gear", Cost = 5000, MaxHealth = 300, Level = 2 },
+	{ Tier = 4, Name = "Power Armor", Cost = 40000, MaxHealth = 550, Level = 3 },
+	{ Tier = 5, Name = "Mech Suit", Cost = 300000, MaxHealth = 1000, Level = 4 },
+	{ Tier = 6, Name = "Nanoweave Suit", Cost = 4000000, MaxHealth = 2200, Level = 5 },
+	{ Tier = 7, Name = "Hardlight Shell", Cost = 50000000, MaxHealth = 5000, Level = 6 },
+	{ Tier = 8, Name = "Graviton Plate", Cost = 700000000, MaxHealth = 12000, Level = 7 },
+	{ Tier = 9, Name = "Chrono Ward", Cost = 10000000000, MaxHealth = 30000, Level = 8 },
+	{ Tier = 10, Name = "Reality Skin", Cost = 150000000000, MaxHealth = 75000, Level = 9 },
 }
 
 export type GnomeKind = {
@@ -526,6 +538,7 @@ export type GnomeKind = {
 	ShotDamage: number?, -- soldiers and tanks shoot back
 	ShotInterval: number?,
 	ShotRange: number?,
+	Base: string?, -- which of the four original kinds it moves, fights and is rigged like
 }
 
 Config.GnomeKinds = {
@@ -539,7 +552,35 @@ Config.GnomeKinds = {
 		Id = "Tank", Name = "Gnome Tank", Health = 2600, Speed = 7, Bounty = 350, Cost = 30, UnlockCompute = 400, Weight = 1, Scale = 1, Steals = 0,
 		ShotDamage = 40, ShotInterval = 3.5, ShotRange = 75,
 	},
+	-- The gnomes notice what you're building and stop sending amateurs
+	{ Id = "Raider", Name = "Gnome Raider", Base = "Thief", Health = 400, Speed = 19, Bounty = 300, Cost = 8, UnlockCompute = 2500, Weight = 5, Scale = 1.05, Steals = 2 },
+	{
+		Id = "Commando", Name = "Gnome Commando", Base = "Soldier", Health = 600, Speed = 16, Bounty = 500, Cost = 12, UnlockCompute = 5000, Weight = 4, Scale = 1.2, Steals = 0,
+		ShotDamage = 25, ShotInterval = 0.7, ShotRange = 65,
+	},
+	{ Id = "Exo", Name = "Exo-Gnome", Base = "Brute", Health = 3000, Speed = 12, Bounty = 8000, Cost = 30, UnlockCompute = 20000, Weight = 2, Scale = 2.1, Steals = 3 },
+	{
+		Id = "Siege", Name = "Siege Tank", Base = "Tank", Health = 18000, Speed = 7, Bounty = 120000, Cost = 80, UnlockCompute = 120000, Weight = 1, Scale = 1.3, Steals = 0,
+		ShotDamage = 250, ShotInterval = 3.5, ShotRange = 85,
+	},
+	-- ...and then something else answers the call
+	{ Id = "Imp", Name = "Imp", Base = "Thief", Health = 3500, Speed = 25, Bounty = 60000, Cost = 15, UnlockCompute = 800000, Weight = 5, Scale = 0.85, Steals = 2 },
+	{
+		Id = "Cultist", Name = "Hellfire Cultist", Base = "Soldier", Health = 10000, Speed = 14, Bounty = 150000, Cost = 20, UnlockCompute = 2000000, Weight = 4, Scale = 1.25, Steals = 0,
+		ShotDamage = 400, ShotInterval = 1.1, ShotRange = 70,
+	},
+	{ Id = "Fiend", Name = "Pit Fiend", Base = "Brute", Health = 100000, Speed = 13, Bounty = 3000000, Cost = 50, UnlockCompute = 8000000, Weight = 2, Scale = 2.5, Steals = 4 },
+	{
+		Id = "HellEngine", Name = "Hell Engine", Base = "Tank", Health = 850000, Speed = 8, Bounty = 40000000, Cost = 100, UnlockCompute = 50000000, Weight = 1, Scale = 1.45, Steals = 0,
+		ShotDamage = 2500, ShotInterval = 3, ShotRange = 95,
+	},
+	{ Id = "Archdemon", Name = "Gnome Archdemon", Base = "Brute", Health = 5500000, Speed = 11, Bounty = 800000000, Cost = 200, UnlockCompute = 400000000, Weight = 0.6, Scale = 3.6, Steals = 6 },
 } :: { GnomeKind }
+
+function Config.GnomeBase(kind: GnomeKind): string
+	return kind.Base or kind.Id
+end
+Config.RaidKinds = 5 -- a raid is drawn from the newest few kinds you've attracted
 
 Config.Raid = {
 	FirstDelay = 90, -- seconds after you first own a GPU
@@ -566,6 +607,7 @@ export type TurretType = {
 	FireRate: number,
 	Range: number,
 	Footprint: number, -- square, studs
+	Watts: number, -- power it draws once it's cabled to the breaker
 	Color: Color3,
 	Hint: string,
 	Cone: number?, -- flamer: half-angle in degrees, hits everything inside
@@ -573,30 +615,66 @@ export type TurretType = {
 	ChainRange: number?,
 	Splash: number?,
 	PrefersArmor: boolean?, -- anti-tank: biggest target first
+	Base: string?, -- which of the four original turrets it is built and fires like
+	Body: Color3?, -- plating colour for the later models
 }
 
 Config.TurretTypes = {
 	{
-		Id = "Sentry", Name = "Sentry Gun", Key = "Z", Cost = 250, Health = 300,
+		Id = "Sentry", Watts = 50, Name = "Sentry Gun", Key = "Z", Cost = 250, Health = 300,
 		Damage = 12, FireRate = 5, Range = 55, Footprint = 4, Color = Color3.fromRGB(255, 200, 60),
 		Hint = "Fast-firing machine gun. Good all-rounder.",
 	},
 	{
-		Id = "Flamer", Name = "Flame Turret", Key = "X", Cost = 2000, Health = 500,
+		Id = "Flamer", Watts = 150, Name = "Flame Turret", Key = "X", Cost = 2000, Health = 500,
 		Damage = 9, FireRate = 10, Range = 26, Footprint = 4, Color = Color3.fromRGB(255, 120, 30), Cone = 35,
 		Hint = "Short-range cone of fire. Melts crowds.",
 	},
 	{
-		Id = "Tesla", Name = "Tesla Coil", Key = "C", Cost = 9000, Health = 400,
+		Id = "Tesla", Watts = 500, Name = "Tesla Coil", Key = "C", Cost = 9000, Health = 400,
 		Damage = 90, FireRate = 1.2, Range = 50, Footprint = 4, Color = Color3.fromRGB(90, 220, 255), Chain = 4, ChainRange = 16,
 		Hint = "Lightning that chains between gnomes.",
 	},
 	{
-		Id = "AntiTank", Name = "Anti-Tank Gun", Key = "V", Cost = 20000, Health = 900,
+		Id = "AntiTank", Watts = 300, Name = "Anti-Tank Gun", Key = "V", Cost = 20000, Health = 900,
 		Damage = 1200, FireRate = 0.35, Range = 120, Footprint = 6, Color = Color3.fromRGB(120, 150, 70), Splash = 6, PrefersArmor = true,
 		Hint = "Huge slow shells. Targets tanks and brutes first.",
 	},
+	{
+		Id = "PlasmaSentry", Watts = 2000, Name = "Plasma Sentry", Base = "Sentry", Key = "", Cost = 350000, Health = 3000,
+		Damage = 250, FireRate = 5, Range = 65, Footprint = 4, Color = Color3.fromRGB(80, 255, 255), Body = Color3.fromRGB(60, 80, 110),
+		Hint = "Sentry gun rebuilt around a plasma cell.",
+	},
+	{
+		Id = "Rail", Watts = 8000, Name = "Rail Turret", Base = "AntiTank", Key = "", Cost = 5000000, Health = 6000,
+		Damage = 40000, FireRate = 0.3, Range = 150, Footprint = 6, Color = Color3.fromRGB(120, 160, 255), Body = Color3.fromRGB(50, 60, 95), Splash = 4, PrefersArmor = true,
+		Hint = "One slug, one very large hole. Biggest target first.",
+	},
+	{
+		Id = "Solar", Watts = 30000, Name = "Solar Flamer", Base = "Flamer", Key = "", Cost = 60000000, Health = 12000,
+		Damage = 2500, FireRate = 10, Range = 34, Footprint = 4, Color = Color3.fromRGB(255, 230, 120), Body = Color3.fromRGB(120, 90, 40), Cone = 40,
+		Hint = "A cone of sunlight. Nothing small survives it.",
+	},
+	{
+		Id = "Storm", Watts = 150000, Name = "Storm Coil", Base = "Tesla", Key = "", Cost = 800000000, Health = 25000,
+		Damage = 120000, FireRate = 1.5, Range = 60, Footprint = 4, Color = Color3.fromRGB(190, 120, 255), Body = Color3.fromRGB(70, 50, 110), Chain = 6, ChainRange = 20,
+		Hint = "Chained lightning with a weather system behind it.",
+	},
+	{
+		Id = "Mortar", Watts = 600000, Name = "Singularity Mortar", Base = "AntiTank", Key = "", Cost = 12000000000, Health = 60000,
+		Damage = 4000000, FireRate = 0.3, Range = 160, Footprint = 6, Color = Color3.fromRGB(170, 90, 255), Body = Color3.fromRGB(30, 20, 45), Splash = 14, PrefersArmor = true,
+		Hint = "Lobs a small black hole. Everything nearby goes with it.",
+	},
+	{
+		Id = "Chrono", Watts = 3000000, Name = "Chrono Sentry", Base = "Sentry", Key = "", Cost = 200000000000, Health = 150000,
+		Damage = 500000, FireRate = 8, Range = 90, Footprint = 4, Color = Color3.fromRGB(255, 255, 255), Body = Color3.fromRGB(200, 205, 215),
+		Hint = "Fires before it aims. The gnomes were already hit.",
+	},
 } :: { TurretType }
+
+function Config.TurretBase(t: TurretType): string
+	return t.Base or t.Id
+end
 
 local turretsById: { [string]: TurretType } = {}
 for _, t in Config.TurretTypes do
@@ -630,9 +708,11 @@ function Config.MatrixUnlocks(level: number): string
 			table.insert(names, part.Name)
 		end
 	end
-	for _, core in Config.CoreTiers do
-		if core.Level == level and core.Tier > 2 then
-			table.insert(names, core.Name)
+	for _, list in { Config.CoreTiers, Config.Weapons, Config.Armor } :: { { any } } do
+		for _, item in list do
+			if item.Level == level and item.Cost > 0 then
+				table.insert(names, item.Name)
+			end
 		end
 	end
 	return table.concat(names, ", ")
@@ -656,7 +736,30 @@ Config.Defense = {
 	Margin = 60, -- how far outside the rack grid you can build
 }
 
-export type TurretRecord = { Type: string, X: number, Z: number, Level: number }
+-- Cable: 0 = just set down, 2 = cabled to the breaker (it won't fire without power)
+export type TurretRecord = { Type: string, X: number, Z: number, Level: number, Cable: number }
+
+-- Floor run from the junction box behind a turret to the back of the breaker
+function Config.TurretCableRoute(x: number, z: number, footprint: number): { Vector3 }
+	local b = Config.Build.Breaker
+	local y = 1.15
+	local lane = b.X + ((math.abs(x) * 7 + math.abs(z) * 3) % 16) / 10 - 0.8 -- spread the runs out a little
+	return {
+		Vector3.new(x, y, z + footprint / 2 + 0.4),
+		Vector3.new(x, y, b.Z - 3.2),
+		Vector3.new(lane, y, b.Z - 3.2),
+		Vector3.new(lane, y, b.Z - 1.5),
+	}
+end
+
+function Config.TurretCableCost(x: number, z: number, footprint: number): number
+	local route = Config.TurretCableRoute(x, z, footprint)
+	local length = 4
+	for i = 2, #route do
+		length += (route[i] - route[i - 1]).Magnitude
+	end
+	return math.ceil(length * Config.Build.PowerPerStud)
+end
 
 function Config.UpgradeCost(t: TurretType, level: number): number?
 	local mult = Config.Defense.UpgradeCost[level]
@@ -787,8 +890,8 @@ function Config.Network(racks: { [string]: Rack }, coreTier: number): (number, n
 end
 
 -- Power the online racks draw, and what the breaker can supply
-function Config.Grid(racks: { [string]: Rack }, wheels: { [string]: Wheel }, baseSupply: number): (number, number)
-	local draw = 0
+function Config.Grid(racks: { [string]: Rack }, wheels: { [string]: Wheel }, baseSupply: number, otherDraw: number?): (number, number)
+	local draw = otherDraw or 0 -- turrets
 	for _, rack in racks do
 		local status = Config.RackStatus(rack)
 		if status.Online then
@@ -806,9 +909,9 @@ export type Economy = { Income: number, Load: number, Capacity: number, Draw: nu
 
 -- Everything at once: a short power supply slows every GPU down, and what's
 -- left still has to fit through the network core.
-function Config.Economy(racks: { [string]: Rack }, coreTier: number, wheels: { [string]: Wheel }, baseSupply: number): Economy
+function Config.Economy(racks: { [string]: Rack }, coreTier: number, wheels: { [string]: Wheel }, baseSupply: number, otherDraw: number?): Economy
 	local core = Config.CoreTiers[coreTier] or Config.CoreTiers[1]
-	local draw, supply = Config.Grid(racks, wheels, baseSupply)
+	local draw, supply = Config.Grid(racks, wheels, baseSupply, otherDraw)
 	local base, load = 0, 0
 	for _, rack in racks do
 		local income = Config.RackStatus(rack).Income

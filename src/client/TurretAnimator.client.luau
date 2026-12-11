@@ -38,7 +38,7 @@ local function track(model: Instance)
 	local head = model:WaitForChild("Head", 5) :: Model?
 	turrets[model] = {
 		Model = model,
-		Kind = (model:GetAttribute("TurretType") :: string?) or "Sentry",
+		Kind = (model:GetAttribute("TurretBase") :: string?) or (model:GetAttribute("TurretType") :: string?) or "Sentry",
 		Head = head,
 		Base = if head then head:GetPivot() else nil,
 		Yaw = 0,

@@ -235,12 +235,13 @@ end
 local function buildLegacy(kind: Config.GnomeKind, at: Vector3, facing: Vector3): (Model, BasePart, number)
 	local model = Instance.new("Model")
 	model.Name = kind.Name
-	local style = KIND_STYLE[kind.Id] or KIND_STYLE.Thief
+	local baseId = Config.GnomeBase(kind)
+	local style = KIND_STYLE[baseId] or KIND_STYLE.Thief
 	local s = kind.Scale
 	local hipHeight: number
 	local root: Part
 
-	if kind.Id == "Tank" then
+	if baseId == "Tank" then
 		hipHeight = 0.6
 		local rootSize = Vector3.new(8, 3, 11)
 		local pos = Vector3.new(at.X, GROUND_Y + hipHeight + rootSize.Y / 2, at.Z)
@@ -271,8 +272,8 @@ local function buildLegacy(kind: Config.GnomeKind, at: Vector3, facing: Vector3)
 		end
 		ellipsoid(model, root, Vector3.new(1.9, 1.9, 1.7) * s, CFrame.new(0, -0.15 * s, 0), style.Coat)
 		part(model, root, Vector3.new(1.75, 0.22, 1.55) * s, CFrame.new(0, -0.35 * s, 0), Color3.fromRGB(35, 25, 20))
-		gnomeHead(model, root, CFrame.new(0, 1.2 * s, 0), s, style.Hat, kind.Id == "Soldier")
-		if kind.Id == "Soldier" then
+		gnomeHead(model, root, CFrame.new(0, 1.2 * s, 0), s, style.Hat, baseId == "Soldier")
+		if baseId == "Soldier" then
 			part(model, root, Vector3.new(0.25, 0.3, 1.2) * s, CFrame.new(0.75 * s, -0.05 * s, -0.7 * s), Color3.fromRGB(25, 25, 25))
 		end
 		local muzzle = Instance.new("Attachment")
@@ -283,10 +284,262 @@ local function buildLegacy(kind: Config.GnomeKind, at: Vector3, facing: Vector3)
 	return model, root, hipHeight
 end
 
+-- ── Looks for the later kinds ────────────────────────────────────────────
+-- They reuse the four rigs, repainted by part name (Head_Skin, Torso_Coat...)
+-- and given horns, wings and fire where it applies.
+
+type Look = {
+	Colors: { [string]: Color3 },
+	Neon: { string }?,
+	Metal: { string }?,
+	Horns: number?, -- size multiplier
+	HornCount: number?,
+	HornColor: Color3?,
+	Wings: number?,
+	Fire: number?,
+	Light: Color3?,
+}
+
+local function rgb(r: number, g: number, b: number): Color3
+	return Color3.fromRGB(r, g, b)
+end
+
+local BONE = rgb(235, 225, 200)
+local EMBER = rgb(255, 110, 30)
+local LOOKS: { [string]: Look } = {
+	Raider = {
+		Colors = {
+			Coat = rgb(38, 46, 34), Sleeve = rgb(38, 46, 34), Hat = rgb(52, 64, 42), Mask = rgb(14, 14, 16), Sack = rgb(84, 92, 60),
+			Pants = rgb(30, 34, 28), Boot = rgb(18, 18, 18), Belt = rgb(18, 18, 18), Beard = rgb(70, 60, 50),
+		},
+	},
+	Commando = {
+		Colors = {
+			Coat = rgb(22, 23, 27), Sleeve = rgb(22, 23, 27), Helmet = rgb(12, 12, 15), Hat = rgb(12, 12, 15), Pouches = rgb(46, 48, 54),
+			Rifle = rgb(8, 8, 10), Pants = rgb(18, 19, 22), Boot = rgb(8, 8, 8), Belt = rgb(46, 48, 54), Beard = rgb(40, 40, 44),
+			Eyes = rgb(255, 40, 40), Pupils = rgb(255, 40, 40),
+		},
+		Neon = { "Eyes", "Pupils" },
+	},
+	Exo = {
+		Colors = {
+			Coat = rgb(128, 138, 152), Sleeve = rgb(128, 138, 152), Pad = rgb(58, 64, 76), Hat = rgb(58, 64, 76), Pants = rgb(58, 64, 76),
+			Boot = rgb(40, 44, 52), Belt = rgb(40, 44, 52), Spikes = rgb(200, 205, 215), Mace = rgb(80, 230, 255), Eyes = rgb(80, 230, 255),
+			Buckle = rgb(80, 230, 255),
+		},
+		Neon = { "Mace", "Eyes", "Buckle" },
+		Metal = { "Coat", "Sleeve", "Pad", "Hat", "Pants", "Boot", "Spikes" },
+		Light = rgb(80, 230, 255),
+	},
+	Siege = {
+		Colors = {
+			Body = rgb(44, 48, 56), Treads = rgb(14, 14, 16), Wheels = rgb(60, 64, 72), Trim = rgb(170, 30, 30), Lights = rgb(255, 40, 40),
+			Tube = rgb(24, 26, 30), Brake = rgb(170, 30, 30), Hatch = rgb(30, 32, 38), Spikes = rgb(200, 205, 215), CmdrHat = rgb(12, 12, 15),
+		},
+		Neon = { "Lights" },
+		Metal = { "Body", "Tube", "Spikes", "Hatch" },
+	},
+	Imp = {
+		Colors = {
+			Skin = rgb(205, 45, 35), Hand = rgb(205, 45, 35), Nose = rgb(150, 20, 20), Beard = rgb(30, 10, 10), Brows = rgb(20, 5, 5),
+			Hat = rgb(34, 10, 10), Coat = rgb(70, 12, 12), Sleeve = rgb(70, 12, 12), Sack = rgb(40, 8, 8), Mask = rgb(20, 5, 5),
+			Pants = rgb(30, 8, 8), Boot = rgb(15, 5, 5), Belt = rgb(15, 5, 5), Eyes = rgb(255, 230, 60), Pupils = rgb(10, 0, 0),
+		},
+		Neon = { "Eyes" },
+		Horns = 0.8,
+		HornColor = rgb(30, 10, 10),
+		Fire = 2,
+	},
+	Cultist = {
+		Colors = {
+			Coat = rgb(110, 10, 22), Sleeve = rgb(110, 10, 22), Helmet = rgb(34, 6, 10), Hat = rgb(34, 6, 10), Pants = rgb(40, 6, 10),
+			Skin = rgb(175, 70, 60), Hand = rgb(175, 70, 60), Nose = rgb(140, 40, 35), Beard = rgb(22, 22, 24), Pouches = rgb(15, 5, 5),
+			Belt = rgb(15, 5, 5), Boot = rgb(15, 5, 5), Rifle = EMBER, Eyes = rgb(255, 150, 40), Pupils = rgb(255, 150, 40), Buckle = EMBER,
+		},
+		Neon = { "Rifle", "Eyes", "Pupils", "Buckle" },
+		Horns = 1,
+		HornColor = BONE,
+		Light = EMBER,
+	},
+	Fiend = {
+		Colors = {
+			Skin = rgb(120, 24, 20), Hand = rgb(120, 24, 20), Nose = rgb(90, 14, 12), Coat = rgb(32, 12, 12), Sleeve = rgb(32, 12, 12),
+			Beard = rgb(16, 6, 6), Hat = rgb(20, 8, 8), Pad = rgb(20, 8, 8), Pants = rgb(20, 8, 8), Boot = rgb(10, 4, 4), Belt = rgb(10, 4, 4),
+			Spikes = EMBER, Mace = rgb(255, 70, 20), Fangs = BONE, Eyes = rgb(255, 230, 60), Buckle = EMBER,
+		},
+		Neon = { "Spikes", "Mace", "Eyes", "Buckle" },
+		Horns = 1.4,
+		HornColor = BONE,
+		Wings = 1,
+		Fire = 6,
+		Light = EMBER,
+	},
+	HellEngine = {
+		Colors = {
+			Body = rgb(28, 10, 10), Treads = rgb(255, 90, 20), Wheels = rgb(16, 6, 6), Trim = rgb(110, 14, 14), Lights = rgb(255, 200, 60),
+			Tube = rgb(18, 18, 20), Brake = rgb(255, 90, 20), Hatch = rgb(16, 6, 6), Spikes = EMBER, CmdrSkin = rgb(205, 45, 35),
+			CmdrNose = rgb(150, 20, 20), CmdrHat = rgb(20, 6, 6), CmdrBeard = rgb(20, 6, 6), CmdrArms = rgb(70, 12, 12), CmdrEyes = rgb(255, 230, 60),
+			CmdrBand = EMBER,
+		},
+		Neon = { "Treads", "Lights", "Brake", "Spikes", "CmdrEyes", "CmdrBand" },
+		Metal = { "Body", "Tube", "Hatch" },
+		Horns = 1,
+		HornColor = BONE,
+		Fire = 10,
+		Light = EMBER,
+	},
+	Archdemon = {
+		Colors = {
+			Skin = rgb(40, 6, 12), Hand = rgb(40, 6, 12), Nose = rgb(25, 3, 8), Coat = rgb(12, 2, 4), Sleeve = rgb(12, 2, 4),
+			Beard = rgb(70, 10, 8), Hat = rgb(12, 2, 4), Pad = rgb(12, 2, 4), Pants = rgb(12, 2, 4), Boot = rgb(6, 1, 2), Belt = rgb(255, 60, 20),
+			Spikes = rgb(255, 60, 20), Mace = rgb(255, 60, 20), Fangs = rgb(255, 240, 220), Eyes = rgb(255, 255, 255), Buckle = rgb(255, 60, 20),
+			Brows = rgb(255, 120, 30),
+		},
+		Neon = { "Spikes", "Mace", "Eyes", "Buckle", "Belt", "Brows" },
+		Horns = 1.9,
+		HornCount = 4,
+		HornColor = rgb(20, 4, 6),
+		Wings = 1.5,
+		Fire = 14,
+		Light = rgb(255, 60, 20),
+	},
+}
+
+-- Welds an extra piece onto one of the rig's parts, so it follows the animation
+local function accessory(model: Model, anchor: BasePart, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?): Part
+	local p = Instance.new("Part")
+	p.Name = "Accessory"
+	p.Size = size
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.Massless = true
+	p.CastShadow = false
+	p.CollisionGroup = "Gnomes"
+	p.CFrame = cf
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = anchor
+	weld.Part1 = p
+	weld.Parent = p
+	p.Parent = model
+	return p
+end
+
+-- A curved horn out of three tapering segments
+local function horn(model: Model, head: BasePart, root: BasePart, side: number, back: number, scale: number, color: Color3)
+	local up, right, forward = root.CFrame.UpVector, root.CFrame.RightVector, root.CFrame.LookVector
+	local h = (head.Size.X + head.Size.Y + head.Size.Z) / 3
+	local pos = head.Position + up * h * 0.34 + right * side * h * 0.3 - forward * back * h * 0.3
+	local length = h * 0.34 * scale
+	for i = 1, 3 do
+		local dir = (right * side * (0.85 - 0.4 * i) + up * (0.45 + 0.25 * i) - forward * back * 0.3).Unit
+		local thick = h * 0.2 * scale * (1.15 - 0.3 * i)
+		local mid = pos + dir * length / 2
+		accessory(model, head, Vector3.new(thick, thick, length * 1.1), CFrame.lookAt(mid, mid + dir), color)
+		pos += dir * length
+	end
+end
+
+-- A pair of leathery wings behind the shoulders
+local function wings(model: Model, torso: BasePart, root: BasePart, scale: number)
+	local up, right, forward = root.CFrame.UpVector, root.CFrame.RightVector, root.CFrame.LookVector
+	local t = (torso.Size.X + torso.Size.Y + torso.Size.Z) / 3
+	local span = t * 1.25 * scale
+	local membrane = rgb(70, 8, 12)
+	for _, side in { -1, 1 } do
+		local shoulder = torso.Position + up * t * 0.3 - forward * t * 0.45 + right * side * t * 0.2
+		local armDir = (right * side * 0.75 + up * 0.6 - forward * 0.25).Unit
+		local elbow = shoulder + armDir * span
+		local tipDir = (right * side * 0.85 - up * 0.45 - forward * 0.25).Unit
+		local tip = elbow + tipDir * span
+		-- Bones
+		accessory(model, torso, Vector3.new(t * 0.09, t * 0.09, span), CFrame.lookAt((shoulder + elbow) / 2, elbow), rgb(25, 5, 8))
+		accessory(model, torso, Vector3.new(t * 0.07, t * 0.07, span), CFrame.lookAt((elbow + tip) / 2, tip), rgb(25, 5, 8))
+		-- Membrane panels hanging off each bone
+		local inner = (shoulder + elbow) / 2 - up * span * 0.3
+		accessory(model, torso, Vector3.new(0.08, span * 0.75, span * 0.95), CFrame.lookAt(inner, inner + armDir, up), membrane).Transparency = 0.15
+		local outer = (elbow + tip) / 2 - up * span * 0.2
+		accessory(model, torso, Vector3.new(0.08, span * 0.6, span * 0.9), CFrame.lookAt(outer, outer + tipDir, up), membrane).Transparency = 0.15
+	end
+end
+
+local function restyle(model: Model, root: BasePart, kind: Config.GnomeKind)
+	local look = LOOKS[kind.Id]
+	if not look then
+		return
+	end
+	local head: BasePart? = nil
+	local torso: BasePart? = nil
+	local painted = false
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d ~= root then
+			local key = string.match(d.Name, "_(%w+)$")
+			if key then
+				painted = true
+				local color = look.Colors[key]
+				if color then
+					d.Color = color
+				end
+				if look.Neon and table.find(look.Neon, key) then
+					d.Material = Enum.Material.Neon
+				elseif look.Metal and table.find(look.Metal, key) then
+					d.Material = Enum.Material.Metal
+				end
+				if key == "Skin" or key == "CmdrSkin" then
+					head = d
+				elseif key == "Coat" or (d.Name == "Hull_Body") then
+					torso = d
+				end
+			end
+		end
+	end
+	if not painted then
+		-- No rigs in this place: the fallback models are unnamed blocks, so just darken them
+		local tint = look.Colors.Coat or look.Colors.Body or rgb(60, 10, 10)
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") and d ~= root then
+				d.Color = d.Color:Lerp(tint, 0.6)
+			end
+		end
+		return
+	end
+	if head and look.Horns then
+		local color = look.HornColor or BONE
+		horn(model, head, root, -1, 0, look.Horns, color)
+		horn(model, head, root, 1, 0, look.Horns, color)
+		if (look.HornCount or 2) >= 4 then
+			horn(model, head, root, -1, 1.4, look.Horns * 0.75, color)
+			horn(model, head, root, 1, 1.4, look.Horns * 0.75, color)
+		end
+	end
+	if torso and look.Wings then
+		wings(model, torso, root, look.Wings)
+	end
+	if torso and look.Fire then
+		local fire = Instance.new("Fire")
+		fire.Size = look.Fire
+		fire.Heat = 12
+		fire.Color = rgb(255, 120, 30)
+		fire.SecondaryColor = rgb(160, 20, 10)
+		fire.Parent = torso
+	end
+	if torso and look.Light then
+		local light = Instance.new("PointLight")
+		light.Color = look.Light
+		light.Range = 8 + 4 * kind.Scale
+		light.Brightness = 1.5
+		light.Parent = torso
+	end
+end
+
 -- The Blender-made, jointed models (animated client-side by GnomeAnimator)
 local function buildFromRig(kind: Config.GnomeKind, at: Vector3, facing: Vector3): (Model?, BasePart?, number)
 	local folder = ServerStorage:FindFirstChild("GnomeRigs")
-	local template = folder and folder:FindFirstChild(kind.Id)
+	local template = folder and folder:FindFirstChild(Config.GnomeBase(kind))
 	if not template or not template:IsA("Model") or not template.PrimaryPart then
 		return nil, nil, 0
 	end
@@ -308,6 +561,7 @@ local function buildGnome(kind: Config.GnomeKind, at: Vector3, facing: Vector3):
 		model, root, hipHeight = buildLegacy(kind, at, facing)
 	end
 	assert(model and root)
+	restyle(model, root, kind)
 
 	local humanoid = Instance.new("Humanoid")
 	humanoid.HipHeight = hipHeight
@@ -325,14 +579,15 @@ local function buildGnome(kind: Config.GnomeKind, at: Vector3, facing: Vector3):
 	end
 	humanoid.Parent = model
 
-	model:SetAttribute("Gnome", kind.Id)
+	model:SetAttribute("Gnome", Config.GnomeBase(kind)) -- what the client animates it as
+	model:SetAttribute("GnomeKind", kind.Id)
 	model:SetAttribute("Action", "")
 	CollectionService:AddTag(model, "Gnome")
 	return model, root, humanoid, hipHeight
 end
 
 local function healthBar(root: BasePart, kind: Config.GnomeKind): (Frame, TextLabel)
-	local big = kind.Id == "Tank"
+	local big = Config.GnomeBase(kind) == "Tank"
 	local billboard = Instance.new("BillboardGui")
 	billboard.Size = UDim2.fromOffset(if big then 110 else 60, 22)
 	billboard.StudsOffset = Vector3.new(0, if big then 7 else 3.6 * kind.Scale, 0)
@@ -404,7 +659,7 @@ local function moveTo(g: Gnome, goal: Vector3)
 		return
 	end
 	local pos = g.Root.Position
-	local reach = if g.Kind.Id == "Tank" then 5 else 2.5 * g.Kind.Scale
+	local reach = if Config.GnomeBase(g.Kind) == "Tank" then 5 else 2.5 * g.Kind.Scale
 	while g.PathIndex <= #path and flatDist(pos, path[g.PathIndex]) < reach do
 		g.PathIndex += 1
 	end
@@ -508,7 +763,7 @@ local function kill(raid: Raid, g: Gnome)
 	if not g.Alive then
 		return
 	end
-	raid.Hooks.Fx("Poof", g.Root.Position, g.Bounty, g.Kind.Id == "Tank")
+	raid.Hooks.Fx("Poof", g.Root.Position, g.Bounty, Config.GnomeBase(g.Kind) == "Tank")
 	raid.Hooks.AddCash(g.Bounty)
 	returnGpus(raid, g, true)
 	remove(raid, g)
@@ -809,9 +1064,9 @@ local function runGnome(raid: Raid, g: Gnome)
 			moveTo(g, g.FleeGoal :: Vector3)
 		elseif g.Kind.Steals > 0 then
 			thiefThink(raid, g, dt)
-		elseif g.Kind.Id == "Soldier" then
+		elseif Config.GnomeBase(g.Kind) == "Soldier" then
 			soldierThink(raid, g)
-		elseif g.Kind.Id == "Tank" then
+		elseif Config.GnomeBase(g.Kind) == "Tank" then
 			tankThink(raid, g)
 		end
 	end
@@ -822,7 +1077,8 @@ local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compu
 	local model, root, humanoid = buildGnome(kind, at, c - at)
 	local mult = Config.GnomeMultiplier(compute)
 	local fill, label = healthBar(root, kind)
-	local radius = if kind.Id == "Tank" then 6 else 1.3 * kind.Scale
+	local isTank = Config.GnomeBase(kind) == "Tank"
+	local radius = if isTank then 6 * kind.Scale else 1.3 * kind.Scale
 	local g: Gnome = {
 		Kind = kind,
 		Model = model,
@@ -849,7 +1105,7 @@ local function spawnGnome(raid: Raid, kind: Config.GnomeKind, at: Vector3, compu
 		Computing = false,
 		Agent = {
 			AgentRadius = radius,
-			AgentHeight = if kind.Id == "Tank" then 7 else 4.5 * kind.Scale,
+			AgentHeight = if isTank then 7 else 4.5 * kind.Scale,
 			AgentCanJump = false,
 			AgentCanClimb = false,
 			WaypointSpacing = 8,
@@ -873,8 +1129,16 @@ local function compose(raid: Raid, compute: number): { Config.GnomeKind }
 	for _, kind in Config.GnomeKinds do
 		if compute >= kind.UnlockCompute then
 			table.insert(unlocked, kind)
-			totalWeight += kind.Weight
 		end
+	end
+	-- Only the newest few kinds turn up: the old guard retires as worse things arrive
+	while #unlocked > Config.RaidKinds do
+		table.remove(unlocked, 1)
+	end
+	local cheapest = math.huge
+	for _, kind in unlocked do
+		totalWeight += kind.Weight
+		cheapest = math.min(cheapest, kind.Cost)
 	end
 	local list = {}
 	local guard = 0
@@ -892,7 +1156,7 @@ local function compose(raid: Raid, compute: number): { Config.GnomeKind }
 		if chosen.Cost <= budget then
 			table.insert(list, chosen)
 			budget -= chosen.Cost
-		elseif budget < unlocked[1].Cost then
+		elseif budget < cheapest then
 			break
 		end
 	end
@@ -939,7 +1203,7 @@ local function launch(raid: Raid, compute: number)
 			raid.Spawning -= 1
 			spawnGnome(raid, kind, at, compute)
 			raid.Hooks.Owner:SetAttribute("GnomesLeft", raid.Count + raid.Spawning)
-			task.wait(if kind.Id == "Tank" then 1.2 else 0.35)
+			task.wait(if Config.GnomeBase(kind) == "Tank" then 1.2 else 0.35)
 		end
 	end)
 end
@@ -1023,6 +1287,15 @@ function GnomeService.Start(hooks: Hooks): Raid
 end
 
 -- Ends the raid, quietly handing every carried GPU back to its rack.
+-- Studio testing: drop one gnome of a kind near the racks, as tough as `compute` makes it
+function GnomeService.SpawnKind(raid: Raid, id: string, offset: Vector3, compute: number)
+	for _, kind in Config.GnomeKinds do
+		if kind.Id == id then
+			spawnGnome(raid, kind, center(raid) + offset, compute)
+		end
+	end
+end
+
 function GnomeService.Stop(raid: Raid)
 	raid.Running = false
 	for _, g in raid.Gnomes do
@@ -1058,7 +1331,7 @@ end
 function GnomeService.DamageArea(raid: Raid, at: Vector3, radius: number, amount: number)
 	local hit = {}
 	for _, g in raid.Gnomes do
-		local reach = radius + (if g.Kind.Id == "Tank" then 5 else g.Kind.Scale)
+		local reach = radius + (if Config.GnomeBase(g.Kind) == "Tank" then 5 else g.Kind.Scale)
 		if (g.Root.Position - at).Magnitude <= reach then
 			table.insert(hit, g)
 		end

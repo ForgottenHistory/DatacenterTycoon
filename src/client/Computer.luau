@@ -372,7 +372,7 @@ function Computer.Init(deps: Deps)
 	end
 
 	-- One line in a list: swatch, name, detail, price, and a button
-	type Row = { Frame: Frame, Name: TextLabel, Detail: TextLabel, Price: TextLabel, Button: TextButton }
+	type Row = { Frame: Frame, Swatch: Frame, Name: TextLabel, Detail: TextLabel, Price: TextLabel, Button: TextButton }
 	local function row(w: Window, order: number, color: Color3, buttonText: string): Row
 		local frame = make("Frame", {
 			LayoutOrder = order,
@@ -403,7 +403,7 @@ function Computer.Init(deps: Deps)
 			ZIndex = 58,
 			Parent = frame,
 		})
-		return { Frame = frame, Name = name, Detail = detail, Price = price, Button = b }
+		return { Frame = frame, Swatch = swatch, Name = name, Detail = detail, Price = price, Button = b }
 	end
 
 	local function priceRow(r: Row, cost: number)
@@ -416,32 +416,37 @@ function Computer.Init(deps: Deps)
 	local function orderWindow(id: string, title: string, group: string, footer: string)
 		local wantTurrets = group == "Turret"
 		local w = window(id, title, footer)
-		local rows: { { Part: any, Row: Row } } = {}
+		local rows: { { Part: any, Row: Row, Detail: string } } = {}
 		local n = 0
 		for _, part in Config.Parts do
 			local partGroup = if part.Kind == "Turret" then "Turret" elseif POWER_KINDS[part.Kind] then "Power" else "Parts"
 			if partGroup == group then
 				n += 1
 				local r = row(w, n, part.Color, "Order")
-				r.Name.Text = part.Name
 				local turret = if wantTurrets then Config.GetTurret(part.Id) else nil
-				r.Detail.Text = if turret
-					then `{part.Spec}  ({turret.Damage} dmg, {turret.FireRate}/s, range {turret.Range})`
+				local detail = if turret
+					then `{part.Spec}  ({Format.Number(turret.Damage)} dmg, {turret.FireRate}/s, range {turret.Range}, draws {Format.Watts(turret.Watts)})`
 					elseif part.Kind == "Hamster" then `Generates {Format.Watts(part.Capacity or 0)} in a wheel`
 					elseif part.Kind == "Gpu" then `+{Format.Money((Config.GetGpu(part.Id) :: any).Income)}/s, draws {Format.Watts(part.Watts or 0)}`
 					else part.Spec
 				r.Button.Activated:Connect(function()
 					call("Order", part.Id, "Drop")
 				end)
-				table.insert(rows, { Part = part, Row = r })
+				table.insert(rows, { Part = part, Row = r, Detail = detail })
 			end
 		end
 		w.Refresh = function()
 			for _, item in rows do
 				local cost = if item.Part.Kind == "Rack" then attr("RackCost", 0) elseif item.Part.Kind == "Wheel" then attr("WheelCost", 0) else item.Part.Cost
-				local locked = (item.Part.Level or 0) > attr("MatrixLevel", 0)
+				local level = attr("MatrixLevel", 0)
+				local locked = (item.Part.Level or 0) > level
+				-- You only get to see what the very next level holds. The rest is a rumour.
+				local hidden = (item.Part.Level or 0) > level + 1
 				item.Row.Button.Visible = not locked
 				item.Row.Name.TextColor3 = if locked then SHADE else DARK
+				item.Row.Name.Text = if hidden then "???" else item.Part.Name
+				item.Row.Detail.Text = if hidden then "The Matrix has not shown you this yet." else item.Detail
+				item.Row.Swatch.BackgroundColor3 = if hidden then Color3.fromRGB(40, 40, 40) else item.Part.Color
 				if locked then
 					item.Row.Price.Text = `Matrix Lv {item.Part.Level}`
 					item.Row.Price.TextColor3 = SHADE
@@ -460,7 +465,7 @@ function Computer.Init(deps: Deps)
 		end
 	end
 	orderWindow("Shop", "Parts Shop", "Parts", "Orders land on the delivery pallet.")
-	orderWindow("Turrets", "Turret Depot", "Turret", "Carry the crate out and click the floor to deploy.")
+	orderWindow("Turrets", "Turret Depot", "Turret", "Carry the crate out, click the floor to set it down, then cable it to the breaker.")
 	orderWindow("Hamsters", "Hamster Mart", "Power", "Wheel + hamster + cable = power.")
 
 	-- The Matrix: pay in, level up, unlock the next tier of everything
@@ -521,10 +526,10 @@ function Computer.Init(deps: Deps)
 			table.insert(lines, { List = list, Attribute = attribute, Action = action, Label = text, Stat = stat, Row = r })
 		end
 		line(1, "Weapon", Color3.fromRGB(255, 90, 90), Config.Weapons, "WeaponTier", "BuyWeapon", function(x)
-			return `{x.Damage} dmg, {x.FireRate}/s{if x.Splash > 0 then ", splash" else ""}`
+			return `{Format.Number(x.Damage)} dmg, {x.FireRate}/s{if x.Splash > 0 then ", splash" else ""}`
 		end)
 		line(2, "Armor", Color3.fromRGB(90, 150, 255), Config.Armor, "ArmorTier", "BuyArmor", function(x)
-			return `{x.MaxHealth} HP`
+			return `{Format.Number(x.MaxHealth)} HP`
 		end)
 		line(3, "Carrying", Color3.fromRGB(196, 160, 110), Config.Packs, "PackTier", "BuyPack", function(x)
 			return `carry {x.Slots} part{if x.Slots == 1 then "" else "s"}`
@@ -537,7 +542,12 @@ function Computer.Init(deps: Deps)
 				local tier = attr(l.Attribute, 1)
 				local cur, nxt = l.List[tier], l.List[tier + 1]
 				l.Row.Name.Text = `{l.Label}: {cur.Name}  ({l.Stat(cur)})`
-				if nxt and (nxt.Level or 0) > attr("MatrixLevel", 0) then
+				if nxt and (nxt.Level or 0) > attr("MatrixLevel", 0) + 1 then
+					l.Row.Detail.Text = "Next: ???"
+					l.Row.Price.Text = `Matrix Lv {nxt.Level}`
+					l.Row.Price.TextColor3 = SHADE
+					l.Row.Button.Visible = false
+				elseif nxt and (nxt.Level or 0) > attr("MatrixLevel", 0) then
 					l.Row.Detail.Text = `Next: {nxt.Name}  ({l.Stat(nxt)})  -  the Matrix must allow it`
 					l.Row.Price.Text = `Matrix Lv {nxt.Level}`
 					l.Row.Price.TextColor3 = SHADE

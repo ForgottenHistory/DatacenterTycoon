@@ -58,7 +58,9 @@ end
 
 local function refresh(player: Player, session: Session)
 	local data = session.Data
-	local economy = Config.Economy(data.Racks, data.CoreTier, data.Wheels, data.GridWatts)
+	local economy = Config.Economy(data.Racks, data.CoreTier, data.Wheels, data.GridWatts, TurretService.Draw(session.Defense))
+	-- Short on power: the GPUs slow down, and so do the turrets
+	TurretService.SetPowerFactor(session.Defense, if economy.Draw > economy.Supply then economy.Supply / economy.Draw else 1)
 	local income, load, capacity = economy.Income, economy.Load, economy.Capacity
 	session.Income = income
 	player:SetAttribute("MatrixLevel", data.MatrixLevel)
@@ -251,7 +253,7 @@ function actions.PlaceTurret(session, typeId, at)
 		return false, `Order a {tt.Name} at the computer and carry it here`
 	end
 	TurretService.Place(session.Defense, tt, x, z)
-	return true, `{tt.Name} deployed!`
+	return true, `{tt.Name} set down. Run a power cable to it from the breaker.`
 end
 
 function actions.UpgradeTurret(session, id)
@@ -290,6 +292,9 @@ function actions.BuyWeapon(session)
 	if not weapon then
 		return false, "Already maxed out!"
 	end
+	if weapon.Level > session.Data.MatrixLevel then
+		return false, `Locked. The Matrix wants more from you first (level {weapon.Level})`
+	end
 	local ok, err = spend(session, weapon.Cost)
 	if not ok then
 		return false, err
@@ -307,6 +312,9 @@ function actions.BuyArmor(session)
 	local armor = Config.Armor[nextTier]
 	if not armor then
 		return false, "Already maxed out!"
+	end
+	if armor.Level > session.Data.MatrixLevel then
+		return false, `Locked. The Matrix wants more from you first (level {armor.Level})`
 	end
 	local ok, err = spend(session, armor.Cost)
 	if not ok then
@@ -396,6 +404,7 @@ local function onPlayerAdded(player: Player)
 			holdRemote:FireClient(player, key, again, message, ok)
 		end,
 	})
+	hands.Defense = defense
 	local raid = GnomeService.Start({
 		Owner = player,
 		Origin = plot.Origin,
@@ -569,6 +578,8 @@ end)
 --   game.ServerStorage.TycoonDebug:Invoke("Matrix", 5)      -- set the Matrix level
 --   game.ServerStorage.TycoonDebug:Invoke("Wheels", 2)      -- n running hamster wheels
 --   game.ServerStorage.TycoonDebug:Invoke("Raid")           -- next raid in a few seconds
+--   game.ServerStorage.TycoonDebug:Invoke("Turrets")        -- one of every turret, uncabled
+--   game.ServerStorage.TycoonDebug:Invoke("Spawn", "Imp")   -- a gnome of that kind (all kinds if nil)
 if game:GetService("RunService"):IsStudio() then
 	local debug = Instance.new("BindableFunction")
 	debug.Name = "TycoonDebug"
@@ -612,6 +623,20 @@ if game:GetService("RunService"):IsStudio() then
 				BuildService.Render(session.Hands, tostring(i))
 			end
 			PlotService.RefreshPads(session.Plot, session.Data.Racks)
+		elseif command == "Turrets" then
+			-- one of every turret in a row behind the racks, not yet cabled
+			for i, tt in Config.TurretTypes do
+				TurretService.Place(session.Defense, tt, -40 + i * 8, 36)
+			end
+		elseif command == "Spawn" then
+			-- one of every gnome kind in a line (or just the named one), for looking at
+			local n = 0
+			for _, kind in Config.GnomeKinds do
+				if value == nil or value == kind.Id then
+					GnomeService.SpawnKind(session.Raid, kind.Id, Vector3.new(-48 + n * 8, 0, 40), 0)
+					n += 1
+				end
+			end
 		elseif command == "Matrix" then
 			session.Data.MatrixLevel = math.clamp(tonumber(value) or 0, 0, #Config.MatrixLevels)
 			session.Data.MatrixPaid = 0
